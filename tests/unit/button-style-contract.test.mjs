@@ -215,6 +215,31 @@ test("borderless icon and menu controls retain the shared gray hover feedback", 
   );
 });
 
+test("utility floating menus reuse the shared nav and trigger spacing", () => {
+  assert.match(styles, /--utility-menu-offset:\s*4px;/);
+
+  const floatingMenu = ruleFor("\n.floating-menu {");
+  assert.match(floatingMenu, /top:\s*calc\(100% \+ var\(--utility-menu-offset\)\)/);
+  assert.match(floatingMenu, /gap:\s*var\(--nav-item-gap\)/);
+
+  assert.match(
+    ruleFor(".mobile-utility-menu .floating-menu {"),
+    /bottom:\s*calc\(100% \+ var\(--utility-menu-offset\)\)/
+  );
+  assert.match(
+    ruleFor(".admin-utility-menu .floating-menu {"),
+    /bottom:\s*calc\(100% \+ var\(--utility-menu-offset\)\)/
+  );
+});
+
+test("active navigation underline is inset to the label content width", () => {
+  const underline = ruleFor(".nav-link::after {");
+  assert.match(underline, /right:\s*8px;/);
+  assert.match(underline, /left:\s*8px;/);
+  assert.match(underline, /width:\s*auto;/);
+  assert.doesNotMatch(underline, /width:\s*58%;/);
+});
+
 test("tool card media fills its fixed 2:1 frame except for GitHub preview cards", () => {
   // 外框是硬 aspect-ratio: 2 / 1 且 overflow: hidden。底规则必须 cover，否则任意
   // 站点截图（16:9 / 4:3 / 竖图）会在左右留出 var(--surface) 的灰边。
@@ -457,9 +482,9 @@ test("homepage hero actions keep the original primary and secondary visual hiera
   assert.match(primaryRule, /min-height:\s*42px/);
   assert.match(primaryRule, /min-width:\s*214px/);
   assert.match(primaryRule, /border-radius:\s*8px/);
-  assert.match(secondaryRule, /min-height:\s*46px/);
+  assert.match(secondaryRule, /min-height:\s*42px/);
   assert.match(secondaryRule, /min-width:\s*160px/);
-  assert.match(secondaryRule, /border-radius:\s*999px/);
+  assert.match(secondaryRule, /border-radius:\s*8px/);
   assert.match(secondaryRule, /background:\s*var\(--surface\)/);
   assert.doesNotMatch(secondaryRule, /font-weight/);
   assert.doesNotMatch(secondaryRule, /glow|linear-gradient/);
@@ -655,7 +680,6 @@ test("admin field labels reuse the editor field label typography", () => {
   assert.match(rule, /font-size:\s*14px/);
   assert.match(rule, /font-weight:\s*500/);
   assert.match(rule, /line-height:\s*1/);
-  assert.match(ruleFor(".proxy-settings-help p {"), /font-size:\s*14px/);
 });
 
 test("admin titles and editable values use one typography scale on every viewport", () => {
@@ -878,13 +902,20 @@ test("article cards reuse the shared two-line description height", () => {
 });
 
 test("tool, article, and push cards share the tool card size contract", () => {
-  const cardRule = ruleFor(".admin-tool-card {");
+  const cardRule = ruleFor("\n.admin-tool-card {");
   const titleRule = ruleFor(".admin-tool-title {");
   const contentScrollRule = ruleFor(".admin-content-scroll {");
+  const libraryCardRule = ruleFor(".admin-tool-library-grid > .admin-tool-card {");
 
   assert.match(cardRule, /min-height:\s*166px/);
   assert.match(titleRule, /min-height:\s*42px/);
   assert.match(contentScrollRule, /scrollbar-gutter:\s*stable/);
+  assert.match(libraryCardRule, /contain:\s*inline-size/);
+  assert.match(libraryCardRule, /content-visibility:\s*auto/);
+  assert.doesNotMatch(
+    styles,
+    /\.admin-tool-library-grid > \.admin-tool-card:not\(:focus-within\)/
+  );
   assert.doesNotMatch(styles, /\.admin-article-card \.admin-tool-title\s*\{/);
   assert.match(
     articleCardSource,

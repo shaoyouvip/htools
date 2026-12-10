@@ -1,5 +1,5 @@
-import { Github } from "lucide-react";
-import { formatGitHubCount, formatGitHubUpdatedAt } from "../admin-display";
+import { Github } from "./BrandIcons";
+import { formatGitHubCount, formatGitHubPushedAt } from "../admin-display";
 import type { GitHubToolMetadata } from "../types";
 import AdminDetailPlaceholder from "./AdminDetailPlaceholder";
 import AdminFieldAssistButton from "./AdminFieldAssistButton";
@@ -14,7 +14,7 @@ type AdminGitHubMetadataDetailText = {
   loading: string;
   stars: string;
   title: string;
-  updatedAt: string;
+  lastCommit: string;
 };
 
 export function AdminGitHubMetadataButton({
@@ -73,7 +73,7 @@ export function AdminGitHubMetadataCard({
     { label: detailText.forks, value: metadata ? formatGitHubCount(metadata.forks) : "" },
     { label: detailText.language, value: metadata ? metadata.language || "-" : "" },
     { label: detailText.license, value: metadata ? metadata.license || "-" : "" },
-    { label: detailText.updatedAt, value: metadata ? formatGitHubUpdatedAt(metadata.updatedAt) || "-" : "" }
+    { label: detailText.lastCommit, value: metadata ? formatGitHubPushedAt(metadata.pushedAt) || "-" : "" }
   ];
 
   return (

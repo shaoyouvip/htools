@@ -115,7 +115,21 @@ export type Messages = {
   };
   search: {
     trigger: string;
+    quick: string;
     placeholder: string;
+    recent: string;
+    noRecent: string;
+    suggestions: string;
+    actionsTitle: string;
+    resultsTitle: string;
+    articleResultsTitle: string;
+    noResultsTitle: string;
+    noResultsDescription: string;
+    browseTools: string;
+    readArticles: string;
+    submitTool: string;
+    about: string;
+    admin: string;
   };
   theme: {
     light: string;
@@ -300,6 +314,9 @@ export type Messages = {
     githubMetadataUnavailable: string;
     featuredTool: string;
     regularTool: string;
+    createdAt: string;
+    createdAtHelp: string;
+    createdAtAction: string;
     saveTool: string;
   };
   githubSettings: {

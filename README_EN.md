@@ -26,13 +26,14 @@ HTools is an open-source tool directory platform powered by Cloudflare Pages Fun
 
 ## Features
 
-- **Tool directory**: category browsing, site-wide search, featured picks, and public tool submissions.
+- **Tool directory**: category browsing, site-wide search, featured picks, standalone tool detail pages, and public tool submissions.
 - **Content management**: articles and RSS subscription content in one dashboard, with Markdown support and conversion into site articles.
 - **Telegram push**: send tools, articles, subscription items, and custom messages, then browse and update the records in one place.
-- **GitHub integration**: read public repository details and auto-fill project metadata.
+- **GitHub integration**: auto-fill public repository metadata, and display repository stats, releases, and cached READMEs on tool detail pages.
+- **Anonymous tool analytics**: built-in daily view and outbound-click tracking (Beijing time) with trends and rankings in the dashboard.
 - **Workers AI** (optional): generate descriptions, summaries, and tags; convert common documents to Markdown.
 - **ImgBed** (optional): upload images from the dashboard and fill in their public URLs automatically.
-- **Data & experience**: full backup and restore, a public tool feed, Simplified Chinese / English interfaces, and light / dark themes.
+- **Data & experience**: full backup and restore, public tool feed, full-site SEO and Agent Ready support, Simplified Chinese / English interfaces, and light / dark themes.
 
 ## Deployment
 
@@ -69,7 +70,7 @@ The application reads the following environment variables:
 | Variable | Required | Recommended type | Description |
 | --- | --- | --- | --- |
 | `ADMIN_PASSWORD` | Yes | Secret | Initial admin password; use a unique password of at least 12 characters. Sessions use a separate random signing key generated in D1. |
-| `GITHUB_TOKEN` | No | Secret | Raises the limit for admin-side public repository metadata requests. Use a read-only token without write, delete, or administration permissions; without it, the admin browser requests GitHub directly. |
+| `GITHUB_TOKEN` | No | Secret | Authenticates server-side reads for public GitHub repository stats, releases, cached READMEs, and admin update checks. Prefer read-only access to public resources. Without it, requests fall back to unauthenticated GitHub rate limits. |
 | `IMGBED_TOKEN` | No | Secret | API token for [CloudFlare ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed). Grant only the `upload` permission, redeploy, then configure and enable the image bed under Admin > Service Settings. Uploads PNG, JPEG, WebP, GIF, or AVIF files up to 10 MB for tool previews, article covers, and Telegram push images. |
 | `TURNSTILE_SITE_KEY` | No; configure together with the secret key | Plain variable | Turnstile Site Key for the administrator login page; configure it together with the secret key. |
 | `TURNSTILE_SECRET_KEY` | No; configure together with the site key | Secret | Verifies Turnstile results on the server. Add the deployed domain, redeploy, then enable it in the dashboard. |
@@ -105,6 +106,8 @@ npm run test:integration
 ```
 
 CI runs these checks. D1 integration checks use temporary databases and random ports without Cloudflare credentials.
+
+After building, `node tests/browser/tool-analytics.mjs` checks the detail page, event collection and dashboard on a separate local database.
 
 With Edge installed, run `npm run test:browser` to check critical flows on an isolated temporary site. With the local preview running, use `npm run test:categories` to check pagination and retries during category API failures using data simulated only in the test browser. Set `EDGE_PATH` to override the browser location. Test artifacts are stored in `tmp/`.
 

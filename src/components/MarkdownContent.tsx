@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, Copy } from "lucide-react";
-import type { Nodes as HtmlNodes, Root as HtmlRoot } from "hast";
+import type { Element, Nodes as HtmlNodes, Root as HtmlRoot } from "hast";
 import type { Nodes } from "mdast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { HTMLAttributes, ImgHTMLAttributes } from "react";
@@ -12,6 +12,8 @@ import remarkParse from "remark-parse";
 import { unified, type PluggableList } from "unified";
 import { getArticleDisplaySummary } from "../article-helpers";
 import { DEFAULT_PROXY_MODE, DEFAULT_PROXY_SCOPE, proxifyUrl } from "../proxy";
+import { readmeResourceUrl, type ReadmeSource } from "../github-readme";
+import { copyTextToClipboard } from "../clipboard";
 import { useToast } from "../toast-context";
 import type { ProxySettings } from "../types";
 import { translations, type Locale } from "../i18n";
@@ -35,9 +37,15 @@ const markdownSanitizeSchema = {
 
 const originalLinkHeadingPattern = "(?:原文链接|Original Link|鍘熸枃閾炬帴)";
 const collapsibleCodeLineThreshold = 6;
+const linkedMarkdownImageClass = "markdown-linked-image";
+const markdownImageRowClass = "markdown-image-row";
 const markdownParser = unified().use(remarkParse).use(remarkGfm);
 const markdownRemarkPlugins: PluggableList = [remarkGfm, remarkBreaks];
-const markdownRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, markdownSanitizeSchema]];
+const markdownRehypePlugins: PluggableList = [
+  rehypeRaw,
+  [rehypeSanitize, markdownSanitizeSchema],
+  rehypeLinkedMarkdownImages
+];
 
 const defaultProxySettings: ProxySettings = {
   enabled: false,
@@ -45,6 +53,118 @@ const defaultProxySettings: ProxySettings = {
   mode: DEFAULT_PROXY_MODE,
   scope: DEFAULT_PROXY_SCOPE
 };
+
+function isHastElement(node: HtmlNodes): node is Element {
+  return node.type === "element";
+}
+
+function getHastText(node: HtmlNodes): string {
+  if (node.type === "text") {
+    return node.value;
+  }
+
+  return isHastElement(node) ? node.children.map(getHastText).join("") : "";
+}
+
+function collectHastImages(node: HtmlNodes, images: Element[] = []): Element[] {
+  if (!isHastElement(node)) {
+    return images;
+  }
+
+  if (node.tagName === "img") {
+    images.push(node);
+  }
+
+  for (const child of node.children) {
+    collectHastImages(child, images);
+  }
+
+  return images;
+}
+
+function hasHastClassName(element: Element, className: string) {
+  const current = element.properties?.className;
+  return Array.isArray(current) && current.map(String).includes(className);
+}
+
+function addHastClassName(element: Element, className: string) {
+  const current = element.properties?.className;
+  const classes = Array.isArray(current) ? current.map(String) : [];
+
+  if (!classes.includes(className)) {
+    element.properties = {
+      ...element.properties,
+      className: [...classes, className]
+    };
+  }
+}
+
+function visitHastElements(node: HtmlRoot | HtmlNodes, visit: (element: Element) => void) {
+  if (isHastElement(node)) {
+    visit(node);
+  }
+
+  if ("children" in node) {
+    for (const child of node.children) {
+      visitHastElements(child, visit);
+    }
+  }
+}
+
+function isImageOnlyHastNode(node: HtmlNodes) {
+  if (node.type === "text") {
+    return !node.value.trim();
+  }
+
+  if (!isHastElement(node)) {
+    return false;
+  }
+
+  if (node.tagName === "br" || node.tagName === "img") {
+    return true;
+  }
+
+  return (
+    (node.tagName === "a" || node.tagName === "picture") &&
+    collectHastImages(node).length > 0 &&
+    !getHastText(node).trim()
+  );
+}
+
+function rehypeLinkedMarkdownImages() {
+  return (tree: HtmlRoot) => {
+    visitHastElements(tree, (element) => {
+      if (element.tagName !== "a") {
+        return;
+      }
+
+      for (const image of collectHastImages(element)) {
+        addHastClassName(image, linkedMarkdownImageClass);
+      }
+    });
+
+    visitHastElements(tree, (element) => {
+      if (element.tagName !== "p") {
+        return;
+      }
+
+      const meaningfulChildren = element.children.filter(
+        (child) => !(child.type === "text" && !child.value.trim())
+      );
+
+      if (
+        meaningfulChildren.length > 0 &&
+        meaningfulChildren.every(isImageOnlyHastNode) &&
+        collectHastImages(element).some((image) => hasHastClassName(image, linkedMarkdownImageClass))
+      ) {
+        addHastClassName(element, markdownImageRowClass);
+        element.children = element.children.filter(
+          (child) => !(isHastElement(child) && child.tagName === "br")
+        );
+      }
+    });
+  };
+}
 
 function getArticleSummaryText(node: HtmlNodes): string {
   if (node.type === "text") {
@@ -123,22 +243,25 @@ function prepareMarkdownContent(content: string) {
 export default function MarkdownContent({
   content,
   locale,
-  proxySettings = defaultProxySettings
+  proxySettings = defaultProxySettings,
+  readmeSource
 }: {
   content: string;
   locale?: Locale;
   proxySettings?: ProxySettings;
+  readmeSource?: ReadmeSource;
 }) {
   const { body, linkSections, originalLink } = useMemo(
-    () => prepareMarkdownContent(content),
-    [content]
+    () => readmeSource ? { body: content, linkSections: [], originalLink: null } : prepareMarkdownContent(content),
+    [content, readmeSource]
   );
   // 保持正文组件身份，避免全局提示更新时丢失展开状态、焦点和选区。
   const components = useMemo<Components>(() => ({
-    a({ href, children, ...props }) {
+    ...(readmeSource ? { source: () => null, picture: ({ children }: { children?: React.ReactNode }) => <>{children}</> } : {}),
+    a({ href, children, node: _node, ...props }) {
       const safeHref = sanitizeMarkdownHref(href);
 
-      if (!safeHref || isSearchTagHref(safeHref)) {
+      if (!safeHref || (!readmeSource && isSearchTagHref(safeHref))) {
         return <>{children}</>;
       }
 
@@ -160,6 +283,7 @@ export default function MarkdownContent({
         <MarkdownImage
           {...props}
           alt={alt ?? ""}
+          referrerPolicy={readmeSource ? "no-referrer" : props.referrerPolicy}
           proxySettings={proxySettings}
           src={src}
           title={title}
@@ -197,7 +321,7 @@ export default function MarkdownContent({
         />
       );
     }
-  }), [locale, proxySettings]);
+  }), [locale, proxySettings, readmeSource]);
 
   return (
     <div className="markdown-content">
@@ -206,6 +330,7 @@ export default function MarkdownContent({
           remarkPlugins={markdownRemarkPlugins}
           rehypePlugins={markdownRehypePlugins}
           components={components}
+          urlTransform={readmeSource ? (value, key) => readmeResourceUrl(value, key === "src", readmeSource) : undefined}
         >
           {body}
         </ReactMarkdown>
@@ -406,50 +531,6 @@ function getCodeLanguageLabel(className: string | undefined, code: string) {
   return languageLabels[language] ?? language.toUpperCase();
 }
 
-async function copyTextToClipboard(value: string) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
-
-  const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const inputSelection = activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement
-    ? { start: activeElement.selectionStart, end: activeElement.selectionEnd, direction: activeElement.selectionDirection }
-    : null;
-  const selection = document.getSelection();
-  const ranges = selection
-    ? Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index).cloneRange())
-    : [];
-  const textarea = document.createElement("textarea");
-  textarea.value = value;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.left = "-9999px";
-  textarea.style.top = "0";
-
-  try {
-    document.body.appendChild(textarea);
-    textarea.focus({ preventScroll: true });
-    textarea.select();
-    if (!document.execCommand("copy")) {
-      throw new Error("Copy failed");
-    }
-  } finally {
-    textarea.remove();
-    activeElement?.focus({ preventScroll: true });
-    if (selection) {
-      selection.removeAllRanges();
-      ranges.forEach((range) => selection.addRange(range));
-    }
-    if (
-      inputSelection && inputSelection.start !== null && inputSelection.end !== null &&
-      (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement)
-    ) {
-      activeElement.setSelectionRange(inputSelection.start, inputSelection.end, inputSelection.direction ?? undefined);
-    }
-  }
-}
-
 function MarkdownImage({
   alt,
   proxySettings,
@@ -463,6 +544,8 @@ function MarkdownImage({
     : "";
   const rawCaption = typeof alt === "string" ? alt.trim() : "";
   const caption = isMeaningfulImageCaption(rawCaption) ? rawCaption : "";
+  const linked = typeof props.className === "string" &&
+    props.className.split(/\s+/).includes(linkedMarkdownImageClass);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -473,20 +556,24 @@ function MarkdownImage({
     return null;
   }
 
-  return (
+  const image = (
+    <img
+      {...props}
+      alt={rawCaption}
+      src={proxiedSrc}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      onError={(event) => {
+        event.currentTarget.style.display = "none";
+        setFailed(true);
+      }}
+    />
+  );
+
+  return linked ? image : (
     <figure className="markdown-image-frame">
-      <img
-        {...props}
-        alt={caption}
-        src={proxiedSrc}
-        title={title}
-        loading="lazy"
-        decoding="async"
-        onError={(event) => {
-          event.currentTarget.style.display = "none";
-          setFailed(true);
-        }}
-      />
+      {image}
       {caption ? <figcaption>{caption}</figcaption> : null}
     </figure>
   );

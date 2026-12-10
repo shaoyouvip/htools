@@ -93,7 +93,7 @@ export function TurnstileSettingsCard({
         <div className="source-card-heading">
           <h3>{maintenanceText.turnstileTitle}</h3>
           <SettingsStatusBadge
-            ariaDescribedBy="turnstile-settings-description turnstile-settings-configuration"
+            ariaDescribedBy="turnstile-settings-description"
             disabled={saving || !settings?.available}
             disabledLabel={settings?.available
               ? maintenanceText.turnstileDisabled
@@ -103,19 +103,9 @@ export function TurnstileSettingsCard({
             onChange={() => void toggleEnabled()}
           />
           <p id="turnstile-settings-description">{maintenanceText.turnstileDescription}</p>
-          <div className="turnstile-config-help" id="turnstile-settings-configuration">
-            <span>
-              <code>TURNSTILE_SITE_KEY</code>
-              {` = ${maintenanceText.turnstileSiteKeyLabel}`}
-            </span>
-            <span>
-              <code>TURNSTILE_SECRET_KEY</code>
-              {` = ${maintenanceText.turnstileSecretKeyLabel}`}
-            </span>
-          </div>
         </div>
       )}
-      <AdminSkeletonLines loading={loading && !loadError} visible={showSkeleton} />
+      <AdminSkeletonLines loading={loading && !loadError} visible={showSkeleton} compact />
     </article>
   );
 }

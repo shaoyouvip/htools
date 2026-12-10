@@ -1,4 +1,5 @@
-import { Github, SquarePen, Star, Trash2 } from "lucide-react";
+import { SquarePen, Star, Trash2 } from "lucide-react";
+import { Github } from "../BrandIcons";
 import { formatAdminDate } from "../../admin-helpers";
 import type { Messages } from "../../i18n";
 import { proxifyUrl } from "../../proxy";

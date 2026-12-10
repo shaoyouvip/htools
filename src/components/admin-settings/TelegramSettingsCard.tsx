@@ -146,7 +146,7 @@ export function TelegramSettingsCard({
       <div className="source-card-heading">
         <h3>{maintenanceText.telegramTitle}</h3>
         <SettingsStatusBadge
-          ariaDescribedBy="telegram-settings-description telegram-settings-configuration"
+          ariaDescribedBy="telegram-settings-description"
           disabled={saving || testing || !settings.available}
           disabledLabel={settings.available
             ? maintenanceText.telegramDisabled
@@ -177,9 +177,6 @@ export function TelegramSettingsCard({
           }}
         />
         <p id="telegram-settings-description">{maintenanceText.telegramDescription}</p>
-        <div className="turnstile-config-help" id="telegram-settings-configuration">
-          <span><code>TGTOKEN</code>{` = ${maintenanceText.telegramTokenLabel}`}</span>
-        </div>
       </div>
       {connection ? (
         <section className="tool-github-detail-card telegram-connection-details" aria-live="polite">
@@ -211,7 +208,7 @@ export function TelegramSettingsCard({
         </section>
       ) : null}
       <form
-        aria-describedby="telegram-settings-description telegram-settings-configuration"
+        aria-describedby="telegram-settings-description"
         className="proxy-settings-form"
         onSubmit={(event) => {
           event.preventDefault();

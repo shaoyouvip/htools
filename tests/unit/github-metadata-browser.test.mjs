@@ -50,7 +50,8 @@ test("browser GitHub metadata maps public repository fields and caches each repo
       topics: ["cloudflare", "tools", "cloudflare"],
       stargazers_count: 12,
       forks_count: 3,
-      updated_at: "2026-07-19T00:00:00Z"
+      pushed_at: "2026-07-19T00:00:00Z",
+      updated_at: "2026-07-20T00:00:00Z"
     }), { status: 200 });
   };
 
@@ -78,8 +79,13 @@ test("browser GitHub metadata maps public repository fields and caches each repo
     language: "TypeScript",
     license: "MIT",
     topics: ["cloudflare", "tools"],
-    updatedAt: "2026-07-19T00:00:00Z"
+    pushedAt: "2026-07-19T00:00:00Z"
   });
+});
+
+test("仓库缺少计数与真实零值可以区分", async () => {
+  const data = await githubMetadata.loadBrowserGitHubMetadata("https://github.com/owner/counts", { fetchImpl: async()=>Response.json({ private:false, forks_count:0 }) });
+  assert.equal(data.stars,null);assert.equal(data.forks,0);
 });
 
 test("browser metadata rejects invalid, missing, private, and rate-limited repositories", async () => {

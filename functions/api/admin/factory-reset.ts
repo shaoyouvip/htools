@@ -39,6 +39,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       counts.telegramMessages;
 
     await db.batch([
+      ...["tool_analytics_keys", "tool_analytics_seen", "tool_analytics_visits", "tool_analytics_daily", "tool_analytics_audience"].map(table => db.prepare(`DELETE FROM ${table}`)),
       db.prepare("DELETE FROM telegram_push_locks"),
       db.prepare("DELETE FROM telegram_messages"),
       db.prepare("DELETE FROM content_items"),

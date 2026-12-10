@@ -46,8 +46,9 @@ test("article helpers sit beside their fields and explanatory text precedes inpu
   assert.match(editor, /label=\{maintenanceText\.aiGenerateTitle\}/);
   assert.match(
     editor,
-    /articleText\.categoryLabel[\s\S]*?articleText\.categoryPlaceholder[\s\S]*?<AdminCategoryFilter/
+    /articleText\.categoryLabel[\s\S]*?<AdminCategoryFilter/
   );
+  assert.doesNotMatch(editor, /articleText\.categoryPlaceholder/);
   assert.match(
     editor,
     /articleText\.publishTimeLabel[\s\S]*?articleText\.publishTimeHelp[\s\S]*?id="admin-article-published-at"[\s\S]*?articleText\.publishTimeAction/

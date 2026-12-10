@@ -215,7 +215,7 @@ test("分类图标在独立 workerd D1 中完成并发保存、清理和备份�
       const beforeSettings = await db.prepare("SELECT key, value, updated_at FROM app_settings ORDER BY key").all();
       const exported = await backup.readBackupData(db);
       exported.settings.find((setting) => setting.key === "category_icons").value = JSON.stringify(makeSizedSettings(settingsContract.MAX_CATEGORY_ICON_SETTINGS_BYTES + 1));
-      const payload = { source: "htools-backup", version: "4", data: exported };
+      const payload = { source: "htools-backup", version: "5", data: exported };
       assert.throws(() => backup.normalizeBackupPayload(payload), { name: "CategoryIconCapacityError" });
       const response = await backup.onRequestPost({ env, request: request("admin/backup", "POST", payload) });
       assert.equal(response.status, 400);
@@ -245,15 +245,15 @@ test("分类图标在独立 workerd D1 中完成并发保存、清理和备份�
       assert.ok(row);
       const expected = await icons.getCategoryIconSettings(env);
       assert.deepEqual(JSON.parse(row.value), expected);
-      const restored = backup.normalizeBackupPayload({ source: "htools-backup", version: "4", data: exported });
+      const restored = backup.normalizeBackupPayload({ source: "htools-backup", version: "5", data: exported });
       await backup.restoreBackupData(db, restored);
       assert.deepEqual(await icons.getCategoryIconSettings(env), expected);
       row.value = '{"tools":{"Safe":{"type":"lucide","value":"tags"},"Bad":{"type":"image","value":"javascript:alert(1)"},"__proto__":{"type":"lucide","value":"tags"}},"unknown":{"x":true}}';
-      const sanitized = backup.normalizeBackupPayload({ source: "htools-backup", version: "4", data: exported });
+      const sanitized = backup.normalizeBackupPayload({ source: "htools-backup", version: "5", data: exported });
       await backup.restoreBackupData(db, sanitized);
       assert.deepEqual(await icons.getCategoryIconSettings(env), { tools: { Safe: icon("tags") }, articles: {}, push: {}, content: {} });
       const older = { ...exported, settings: exported.settings.filter((setting) => setting.key !== "category_icons") };
-      await backup.restoreBackupData(db, backup.normalizeBackupPayload({ source: "htools-backup", version: "4", data: older }));
+      await backup.restoreBackupData(db, backup.normalizeBackupPayload({ source: "htools-backup", version: "5", data: older }));
       assert.deepEqual(await icons.getCategoryIconSettings(env), { tools: {}, articles: {}, push: {}, content: {} });
     });
     assert.equal(noExternalRequests.mock.callCount(), 0);

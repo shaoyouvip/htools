@@ -54,7 +54,7 @@ function createDatabase({ rows = [], counts = [] } = {}) {
         async first() {
           if (sql.includes("SELECT value FROM app_settings")) {
             return call.binds[0] === "database_schema_version"
-              ? { value: "18" }
+              ? { value: "19" }
               : { value: "cache-version" };
           }
           return null;
@@ -80,7 +80,7 @@ async function pageRequest(url, mock) {
 
 function pageCall(mock) {
   return mock.calls.find(
-    (call) => call.sql.includes("ORDER BY updated_at DESC") && call.sql.includes("LIMIT ?")
+    (call) => call.sql.includes("ORDER BY created_at DESC") && call.sql.includes("LIMIT ?")
   );
 }
 
@@ -112,10 +112,10 @@ test("public tools return stable pages, categories, and featured totals", async 
   assert.deepEqual(body.categoryCounts, { "Developer Tools": 3, Email: 2 });
   assert.equal(body.featuredTotal, 2);
   assert.deepEqual(call.binds, [3]);
-  assert.match(call.sql, /updated_at DESC, created_at DESC, id DESC/);
+  assert.match(call.sql, /created_at DESC, id DESC/);
 });
 
-test("tool cursors are filter-bound and use all stable sort fields", async () => {
+test("tool cursors are filter-bound and only use the added-time sort fields", async () => {
   const firstMock = createDatabase({
     rows: [
       { ...toolBase, id: "tool-3" },
@@ -141,8 +141,6 @@ test("tool cursors are filter-bound and use all stable sort fields", async () =>
   assert.equal(second.featuredTotal, null);
   assert.deepEqual(call.binds, [
     "Developer Tools",
-    toolBase.updated_at,
-    toolBase.updated_at,
     toolBase.created_at,
     toolBase.created_at,
     "tool-2",
@@ -156,6 +154,22 @@ test("tool cursors are filter-bound and use all stable sort fields", async () =>
   );
   assert.equal(invalidResponse.status, 400);
   assert.equal(invalid.calls.length, 0);
+
+  const legacyCursor = Buffer.from(JSON.stringify({
+    version: 1,
+    filterKind: "category",
+    filterValue: "Developer Tools",
+    updatedAt: toolBase.updated_at,
+    createdAt: toolBase.created_at,
+    id: "tool-2"
+  })).toString("base64url");
+  const legacy = createDatabase();
+  const legacyResponse = await pageRequest(
+    `https://example.com/api/tools?category=Developer%20Tools&cursor=${encodeURIComponent(legacyCursor)}`,
+    legacy
+  );
+  assert.equal(legacyResponse.status, 400);
+  assert.equal(legacy.calls.length, 0);
 });
 
 test("tool pagination uses sixteen as the default page size", async () => {

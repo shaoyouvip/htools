@@ -242,7 +242,21 @@ export const en: Messages = {
   },
   search: {
     trigger: "Search",
-    placeholder: "Quick search"
+    quick: "Quick search...",
+    placeholder: "Search products, pages, and features...",
+    recent: "Recently visited",
+    noRecent: "No recently visited pages",
+    suggestions: "Search suggestions",
+    actionsTitle: "Pages and features",
+    resultsTitle: "Tool results",
+    articleResultsTitle: "Article results",
+    noResultsTitle: "No results",
+    noResultsDescription: "Try another keyword or open a common destination.",
+    browseTools: "Browse all tools and categories",
+    readArticles: "Read articles and resource notes",
+    submitTool: "Recommend a new open-source project",
+    about: "Learn about this site and project",
+    admin: "Open the admin console"
   },
   theme: {
     light: "Light",
@@ -439,6 +453,9 @@ export const en: Messages = {
     githubMetadataUnavailable: "Enter a valid GitHub repository URL first.",
     featuredTool: "Featured tool",
     regularTool: "Regular tool",
+    createdAt: "Listed time",
+    createdAtHelp: "Leave blank to use the current time. Fill it to display and sort by that time.",
+    createdAtAction: "Pick Time",
     saveTool: "Save Tool"
   },
   githubSettings: {

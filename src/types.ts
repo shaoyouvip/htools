@@ -1,6 +1,7 @@
 import {
   ADMIN_AI_DOCUMENT_EXTENSIONS,
   ADMIN_AI_DOCUMENT_MAX_BYTES,
+  ADMIN_AI_MODEL_LABELS,
   ADMIN_AI_MODELS,
   type AdminAiModel,
   type AdminAiTask
@@ -10,6 +11,7 @@ import type { CategoryIconSettings } from "./category-icon-settings";
 export {
   ADMIN_AI_DOCUMENT_EXTENSIONS,
   ADMIN_AI_DOCUMENT_MAX_BYTES,
+  ADMIN_AI_MODEL_LABELS,
   ADMIN_AI_MODELS
 };
 export type { AdminAiModel, AdminAiTask };
@@ -30,7 +32,9 @@ export type Tool = {
   updated_at?: string;
 };
 
-export type ToolInput = Omit<Tool, "id" | "created_at" | "updated_at">;
+export type ToolInput = Omit<Tool, "id" | "created_at" | "updated_at"> & {
+  createdAt?: string;
+};
 
 export type PublicToolsPage = {
   tools: Tool[];
@@ -67,12 +71,12 @@ export type GitHubToolMetadata = {
   url: string;
   demoUrl: string;
   image: string;
-  stars: number;
-  forks: number;
+  stars: number | null;
+  forks: number | null;
   language: string;
   license: string;
   topics: string[];
-  updatedAt: string;
+  pushedAt: string;
 };
 
 export type Article = {

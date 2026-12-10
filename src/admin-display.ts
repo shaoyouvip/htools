@@ -127,7 +127,8 @@ export function createArticleBrowseHref(
   return published ? createArticleHref(slug) : `${createArticleHref(slug)}?preview=1`;
 }
 
-export function formatGitHubCount(value: number) {
+export function formatGitHubCount(value: number | null) {
+  if (value === null) return "—";
   if (value >= 1000000) {
     return `${Math.round(value / 100000) / 10}m`;
   }
@@ -139,7 +140,7 @@ export function formatGitHubCount(value: number) {
   return String(Math.max(0, value));
 }
 
-export function formatGitHubUpdatedAt(value: string) {
+export function formatGitHubPushedAt(value: string) {
   if (!value) {
     return "";
   }
@@ -173,7 +174,7 @@ export function getGitHubMetadataDetailText(locale: Locale) {
       : "Loading GitHub repository info...",
     stars: "Stars",
     title: chinese ? "GitHub \u8be6\u60c5" : "GitHub details",
-    updatedAt: chinese ? "\u66f4\u65b0" : "Updated"
+    lastCommit: chinese ? "\u6700\u8fd1\u63d0\u4ea4" : "Last commit"
   };
 }
 

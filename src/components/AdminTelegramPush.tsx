@@ -13,6 +13,7 @@ import { AdminEmptyState, AdminInitialLoadError } from "./AdminPanelStates";
 import { AdminResourceCardSkeletonGrid } from "./admin-skeletons";
 import { ArticleBodySkeleton } from "./ArticleDetailContent";
 import { AdminCardActionMenu } from "./AdminCardActionMenu";
+import { AdminCardGrid } from "./admin-cards";
 
 const MarkdownContent = lazy(() => import("./MarkdownContent"));
 
@@ -79,7 +80,7 @@ export function AdminTelegramPushPanel({
         <AdminInitialLoadError isRetrying={isLoading} message={loadError} onRetry={onRetry} t={t} />
       ) : records.length ? (
         <>
-          <section className="admin-tool-grid" aria-label={text.title}>
+          <AdminCardGrid ariaLabel={text.title} itemCount={records.length}>
             {records.map((record) => (
               <TelegramPushRecordCard
                 key={record.id}
@@ -94,7 +95,7 @@ export function AdminTelegramPushPanel({
                 text={text}
               />
             ))}
-          </section>
+          </AdminCardGrid>
           {hasMore ? (
             <div className="content-flow-load-more">
               <button className="ghost-button" disabled={isLoadingMore}

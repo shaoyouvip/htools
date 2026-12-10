@@ -78,7 +78,7 @@ test("真实 workerd D1 执行同步守卫、Telegram 草稿与登录并发限�
       await started;
       try {
         await backup.restoreBackupData(db, {
-          tools: [], articles: [], contentSources: sources, contentItems: [], telegramMessages: [], settings: []
+          tools: [], articles: [], contentSources: sources, contentItems: [], telegramMessages: [], settings: [], toolAnalytics: [], toolAudience: []
         });
       } finally {
         finish(feedResponse(8));

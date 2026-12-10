@@ -16,6 +16,9 @@ import type { TelegramMessageRow } from "../../_telegram";
 import { CATEGORY_ICONS_KEY, CategoryIconCapacityError, parseCategoryIconSettings } from "../../_category-icons";
 import { MAX_CATEGORY_ICON_SETTINGS_BYTES } from "../../../src/category-icon-settings";
 
+import type { ToolDaily, DailyAudience } from "../../../shared/tool-analytics";
+import { beijingDay } from "../../../shared/beijing-time";
+
 type AppSettingRow = {
   key: string;
   value: string;
@@ -32,6 +35,8 @@ type BackupCounts = {
 };
 
 type BackupData = {
+  toolAnalytics: ToolDaily[];
+  toolAudience: DailyAudience[];
   tools: ToolRow[];
   articles: ArticleRow[];
   contentSources: ContentSourceRow[];
@@ -41,7 +46,7 @@ type BackupData = {
 };
 
 const BACKUP_SOURCE = "htools-backup";
-const BACKUP_VERSION = "4";
+const BACKUP_VERSION = "5";
 const MAX_BACKUP_BODY_BYTES = 10 * 1024 * 1024;
 const SAFE_SETTING_KEYS = [
   "ai_settings",
@@ -183,7 +188,7 @@ async function readLimitedJsonBody(request: Request): Promise<unknown> {
 }
 
 async function readBackupData(db: D1Database): Promise<BackupData> {
-  const [tools, articles, contentSources, contentItems, telegramMessages, settings] =
+  const [tools, articles, contentSources, contentItems, telegramMessages, settings, toolAnalytics, toolAudience] =
     await Promise.all([
       db
         .prepare("SELECT * FROM tools ORDER BY updated_at DESC, created_at DESC")
@@ -230,10 +235,13 @@ async function readBackupData(db: D1Database): Promise<BackupData> {
            ORDER BY key`
         )
         .bind(...SAFE_SETTING_KEYS)
-        .all<AppSettingRow>()
+        .all<AppSettingRow>(),
+      db.prepare("SELECT day,tool_id,views,converted,official,github,demo,last_at FROM tool_analytics_daily ORDER BY day,tool_id").all<ToolDaily>(),
+      db.prepare("SELECT day,visitors FROM tool_analytics_audience ORDER BY day").all<DailyAudience>()
     ]);
 
   return {
+    toolAnalytics: toolAnalytics.results, toolAudience: toolAudience.results,
     tools: tools.results,
     articles: articles.results,
     contentSources: contentSources.results,
@@ -251,6 +259,7 @@ async function restoreBackupData(db: D1Database, data: BackupData) {
       `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
     ).bind(CONTENT_SOURCE_SYNC_EPOCH_KEY, crypto.randomUUID()),
+    ...["tool_analytics_keys", "tool_analytics_seen", "tool_analytics_visits", "tool_analytics_daily", "tool_analytics_audience"].map(table => db.prepare(`DELETE FROM ${table}`)),
     db.prepare("DELETE FROM telegram_push_locks"),
     db.prepare("DELETE FROM telegram_messages"),
     db.prepare("DELETE FROM content_items"),
@@ -402,20 +411,62 @@ async function restoreBackupData(db: D1Database, data: BackupData) {
     )
   ];
 
+  // 只还原汇总，不还原访客散列、浏览标识或每日密钥。分块避免一个工具日对应一条 D1 命令。
+  for (const [table, rows, columns] of [
+    ["tool_analytics_daily", data.toolAnalytics, ["day","tool_id","views","converted","official","github","demo","last_at"]],
+    ["tool_analytics_audience", data.toolAudience, ["day","visitors"]]
+  ] as const) {
+    for (let i = 0; i < rows.length; i += 100) {
+      statements.push(db.prepare(`INSERT INTO ${table}(${columns.join(",")}) SELECT ${columns.map(key => `json_extract(value,'$.${key}')`).join(",")} FROM json_each(?)`).bind(JSON.stringify(rows.slice(i, i+100))));
+    }
+  }
   await db.batch(statements);
 }
 
 function normalizeBackupPayload(payload: unknown): BackupData {
   const root = readRecord(payload, "backup");
+  const version = root.version;
 
-  if (root.source !== BACKUP_SOURCE || root.version !== BACKUP_VERSION) {
+  if (root.source !== BACKUP_SOURCE || (version !== "4" && version !== "5")) {
     throw new Error("backup file is not a supported full site backup.");
   }
 
   const data = readRecord(root.data, "backup.data");
+  if (version === "5" && (!Array.isArray(data.toolAnalytics) || !Array.isArray(data.toolAudience))) {
+    throw new Error("version 5 backup must include analytics arrays.");
+  }
   const now = new Date().toISOString();
 
+  const metricDay = (row: Record<string, unknown>) => {
+    const day = row.day;
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10) !== day) throw new Error("Invalid analytics day.");
+    return day;
+  };
+  const count = (value: unknown) => {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("Invalid analytics count.");
+    return value;
+  };
   const normalized = {
+    toolAudience: (version === "4" && data.toolAudience === undefined
+      ? []
+      : readArray(data.toolAudience, "toolAudience")).map(value => {
+      const row = readRecord(value, "toolAudience");
+      return { day: metricDay(row), visitors: count(row.visitors) };
+    }),
+    toolAnalytics: (version === "4" && data.toolAnalytics === undefined
+      ? []
+      : readArray(data.toolAnalytics, "toolAnalytics")).map(value => {
+      const row = readRecord(value, "toolAnalytics"), day = metricDay(row);
+      const views = count(row.views), converted = count(row.converted), official = count(row.official), github = count(row.github), demo = count(row.demo);
+      if (typeof row.tool_id !== "string" || !row.tool_id || typeof row.last_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(row.last_at) || converted > views || converted > official+github+demo) throw new Error("Invalid tool analytics.");
+      const stamp = row.last_at;
+      const instant = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(stamp) ? stamp : stamp + "Z");
+      if (!Number.isFinite(instant)) throw new Error("Invalid tool analytics timestamp.");
+      const lastAt = new Date(instant).toISOString();
+      // 格式 5 也包含旧 UTC 日汇总；只有最后一次事件时间，不能据此搬动整天的计数。
+      if (day !== beijingDay(instant) && day !== lastAt.slice(0, 10)) throw new Error("Invalid analytics day.");
+      return { day, tool_id: row.tool_id, last_at: lastAt, views, converted, official, github, demo };
+    }),
     tools: readArray(data.tools, "tools").map((row, index) =>
       normalizeToolRow(row, index, now)
     ),
@@ -481,6 +532,11 @@ class BackupDataError extends Error {
 }
 
 function validateBackupIntegrity(data: BackupData) {
+  const toolIds = new Set(data.tools.map(row => row.id));
+  assertUnique(data.toolAnalytics, row => row.day + ":" + row.tool_id, "tool analytics");
+  assertUnique(data.toolAudience, row => row.day, "daily audience");
+  const orphan = data.toolAnalytics.find(row => !toolIds.has(row.tool_id));
+  if (orphan) throw new BackupDataError("Unknown analytics tool.", "tool", orphan.tool_id);
   assertUnique(data.tools, (row) => row.id, "tool id");
   assertUnique(data.articles, (row) => row.id, "article id");
   assertUnique(data.articles, (row) => row.slug, "article slug");

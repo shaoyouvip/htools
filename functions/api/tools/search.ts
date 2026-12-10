@@ -25,7 +25,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
              description LIKE ? ESCAPE '\\' OR
              category LIKE ? ESCAPE '\\' OR
              tags LIKE ? ESCAPE '\\'
-       ORDER BY updated_at DESC, created_at DESC, id DESC
+       ORDER BY created_at DESC, id DESC
        LIMIT ?`
     )
       .bind(

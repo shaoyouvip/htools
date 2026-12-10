@@ -50,17 +50,18 @@ test("homepage article action uses article-specific wording", () => {
   assert.doesNotMatch(appSource, /t\.home\.morePosts/);
 });
 
-test("public tool and article tags use the shared category fallback", () => {
+test("public tool cards and article views use the shared category fallback outside the single-line search results", () => {
   assert.doesNotMatch(appSource, /function getToolDisplayTags/);
   assert.equal(
     (appSource.match(/fallbackCategory=\{tool\.category\}/g) ?? []).length,
-    3
+    2
   );
   assert.equal(
     (appSource.match(/fallbackCategory=\{article\.category\}/g) ?? []).length +
       (articleDetailSource.match(/fallbackCategory=\{article\.category\}/g) ?? []).length,
-    3
+    2
   );
+  assert.doesNotMatch(appSource.slice(appSource.indexOf('function HomeHeader'), appSource.indexOf('function SectionTitle')), /<CompactTagRow/);
 });
 
 test("公开文章卡片骨架保留真实内容区并只显示通用细线", () => {

@@ -80,8 +80,6 @@ import {
   FileSpreadsheet,
   FileSearch,
   FolderOpen,
-  Github,
-  Gitlab,
   Library,
   SquarePen,
   Languages,
@@ -94,7 +92,6 @@ import {
   Clapperboard,
   Radio,
   Podcast,
-  Youtube,
   Calendar,
   CalendarDays,
   Clock,
@@ -129,6 +126,7 @@ import {
   Package,
   type LucideIcon
 } from "lucide-react";
+import { Github, Gitlab, Youtube } from "./BrandIcons";
 import { useEffect, useMemo, useState } from "react";
 import { getCategoryIcon } from "../article-helpers";
 import {

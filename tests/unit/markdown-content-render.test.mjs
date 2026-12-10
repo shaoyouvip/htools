@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createElement, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import { transpileTypeScript } from "../helpers/typescript.mjs";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
 const proxy = await compileTypescriptModule(new URL("../../src/proxy.ts", import.meta.url));
@@ -28,11 +28,12 @@ const toastContext = await compileTypescriptModule(new URL("../../src/toast-cont
   importReplacements: { react: import.meta.resolve("react") }
 });
 after(() => toastContext.cleanup());
+const readme = await compileTypescriptModule(new URL("../../src/github-readme.ts", import.meta.url));
+after(() => readme.cleanup());
+const clipboard = await compileTypescriptModule(new URL("../../src/clipboard.ts", import.meta.url));
+after(() => clipboard.cleanup());
 const source = await readFile(new URL("../../src/components/MarkdownContent.tsx", import.meta.url), "utf8");
-let compiled = ts.transpileModule(source, {
-  fileName: "MarkdownContent.tsx",
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-}).outputText;
+let compiled = transpileTypeScript(source, { fileName: "MarkdownContent.tsx" });
 for (const specifier of ["react", "react/jsx-runtime", "lucide-react", "react-markdown", "rehype-raw", "rehype-sanitize", "remark-breaks", "remark-gfm", "remark-parse", "unified"]) {
   compiled = compiled.replaceAll(`from "${specifier}"`, `from "${import.meta.resolve(specifier)}"`);
 }
@@ -40,10 +41,61 @@ compiled = compiled.replaceAll('from "../proxy"', `from "${proxy.url.href}"`);
 compiled = compiled.replaceAll('from "../article-helpers"', `from "${articleHelpers.url.href}"`);
 compiled = compiled.replaceAll('from "../i18n"', `from "${i18n}"`);
 compiled = compiled.replaceAll('from "../toast-context"', `from "${toastContext.url.href}"`);
+compiled = compiled.replaceAll('from "../github-readme"', `from "${readme.url.href}"`);
+compiled = compiled.replaceAll('from "../clipboard"', 'from "'+clipboard.url.href+'"');
 compiled += "\nexport { copyTextToClipboard, getMarkdownCodeBlockLabels };";
 const { default: MarkdownContent, ArticleSummary, copyTextToClipboard, getMarkdownCodeBlockLabels } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const render = (content) => renderToStaticMarkup(createElement(MarkdownContent, { content, locale: "zh" }));
 const renderSummary = (summary, content) => renderToStaticMarkup(createElement(ArticleSummary, { summary, content }));
+
+test("GitHub README 复用净化渲染，Markdown 与 HTML 的相对资源都不指向本站",()=>{
+  const htmlRoot="https://github.com/test/repo/blob/other/", rawRoot="https://raw.githubusercontent.com/test/repo/other/";
+  const readmeSource={html:htmlRoot+"docs/README.md",raw:rawRoot+"docs/README.md",htmlRoot,rawRoot};
+  const result=renderToStaticMarkup(createElement(MarkdownContent,{locale:"zh",readmeSource,
+    content:'## 项目文档\n\n[指南](../guide.md)\n\n![流程图](/media/chart.png)\n\n<picture><source srcset="relative-only.png"><img src="./banner.png" alt="Banner"></picture>\n\n<iframe src="about:blank"></iframe>'}));
+  assert.ok(result.includes(htmlRoot+"guide.md"));assert.ok(result.includes(rawRoot+"media/chart.png"));assert.ok(result.includes(rawRoot+"docs/banner.png"));assert.doesNotMatch(result,/<iframe|relative-only\.png/);
+});
+
+test("链接图片不重复显示 alt 说明，徽章保持行内排列", () => {
+  const htmlRoot = "https://github.com/test/repo/blob/main/";
+  const rawRoot = "https://raw.githubusercontent.com/test/repo/main/";
+  const readmeSource = {
+    html: `${htmlRoot}README.md`,
+    raw: `${rawRoot}README.md`,
+    htmlRoot,
+    rawRoot
+  };
+  const content = [
+    "[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://example.com/license)",
+    "[![Cloudflare Workers](https://img.shields.io/badge/Workers-F38020)](https://example.com/workers)",
+    "[![React](https://img.shields.io/badge/React-18-61DAFB)](https://example.com/react)",
+    "",
+    "[![Deploy to Cloudflare](https://example.com/deploy.svg)](https://example.com/deploy)",
+    "",
+    "| 首页 |",
+    "| :---: |",
+    "| [![首页](docs/home.jpg)](docs/home.jpg) |",
+    "",
+    "普通行一",
+    "普通行二",
+    "",
+    "![独立说明](https://example.com/standalone.png)"
+  ].join("\n");
+  const result = renderToStaticMarkup(createElement(MarkdownContent, {
+    content,
+    locale: "zh",
+    readmeSource
+  }));
+
+  assert.equal((result.match(/class="markdown-image-row"/g) ?? []).length, 2);
+  assert.equal((result.match(/<figcaption>/g) ?? []).length, 1);
+  assert.match(result, /<figcaption>独立说明<\/figcaption>/);
+  assert.doesNotMatch(result, /<figcaption>(?:License: MIT|Cloudflare Workers|React|Deploy to Cloudflare|首页)<\/figcaption>/);
+  assert.doesNotMatch(result, /<\/a><br><a/);
+  assert.match(result, /普通行一<br\s*\/?>\s*普通行二/);
+  assert.doesNotMatch(result, /node="\[object Object\]"/);
+  assert.match(result, /class="markdown-linked-image"/);
+});
 
 test("正文重渲染保留组件身份，内容、语言和代理变更仍更新实际输出", () => {
   const proxySettings = { enabled: false, baseUrl: "", mode: "prefix", scope: "all" };

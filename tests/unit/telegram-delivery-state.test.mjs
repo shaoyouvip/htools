@@ -453,7 +453,7 @@ test("批量删除按分类和类型过滤，活动推送令整批保留，未�
 
 test("空库与版本17升级提供独立远端类型并保留历史数据", async () => {
   const empty = createDatabase("");
-  const legacy = createDatabase(schema.replace("  last_pushed_media_enabled INTEGER,\n", "").replace("'18', CURRENT_TIMESTAMP", "'17', CURRENT_TIMESTAMP"));
+  const legacy = createDatabase(schema.replace("  last_pushed_media_enabled INTEGER,\n", "").replace("'19', CURRENT_TIMESTAMP", "'17', CURRENT_TIMESTAMP"));
   try {
     legacy.sqlite.exec(`INSERT INTO telegram_messages
       (id, resource_type, resource_id, chat_id, message_id, message_markdown, media_enabled)
@@ -463,7 +463,7 @@ test("空库与版本17升级提供独立远端类型并保留历史数据", asy
     await shared.ensureDatabaseSchema(empty.db);
     await shared.ensureDatabaseSchema(legacy.db);
     for (const database of [empty, legacy]) {
-      assert.equal(database.sqlite.prepare("SELECT value FROM app_settings WHERE key = 'database_schema_version'").get().value, "18");
+      assert.equal(database.sqlite.prepare("SELECT value FROM app_settings WHERE key = 'database_schema_version'").get().value, "19");
       assert.ok(database.sqlite.prepare("PRAGMA table_info(telegram_messages)").all().some((column) => column.name === "last_pushed_media_enabled"));
     }
     const row = legacy.sqlite.prepare("SELECT * FROM telegram_messages WHERE id = 'legacy-photo'").get();
@@ -480,12 +480,12 @@ test("备份恢复保留独立远端类型，旧版本4备份缺字段按未知�
   try {
     seed(source, { draftMedia: 0, pushedMedia: 1 });
     const data = await backup.readBackupData(source.db);
-    const normalized = backup.normalizeBackupPayload({ source: "htools-backup", version: "4", data });
+    const normalized = backup.normalizeBackupPayload({ source: "htools-backup", version: "5", data });
     await backup.restoreBackupData(target.db, normalized);
     assert.equal(record(target).last_pushed_media_enabled, 1);
     assert.equal(record(target).media_enabled, 0);
     delete data.telegramMessages[0].last_pushed_media_enabled;
-    await backup.restoreBackupData(target.db, backup.normalizeBackupPayload({ source: "htools-backup", version: "4", data }));
+    await backup.restoreBackupData(target.db, backup.normalizeBackupPayload({ source: "htools-backup", version: "5", data }));
     assert.equal(record(target).last_pushed_media_enabled, null);
     assert.equal(record(target).message_id, "42");
   } finally { source.sqlite.close(); target.sqlite.close(); }

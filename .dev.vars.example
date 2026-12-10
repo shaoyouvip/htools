@@ -3,9 +3,9 @@
 # Cloudflare Pages: add ADMIN_PASSWORD as an encrypted Secret.
 ADMIN_PASSWORD=
 
-# Optional GitHub repository metadata
+# Optional server-side GitHub repository metadata and public README cache
 # Add GITHUB_TOKEN as an encrypted Secret. Use a read-only token.
-# Without it, the admin browser reads public repository information directly from GitHub.
+# Without it, admin metadata uses the browser; public READMEs use anonymous server-side reads.
 GITHUB_TOKEN=
 
 # Optional CloudFlare ImgBed image upload

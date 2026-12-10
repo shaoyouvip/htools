@@ -236,7 +236,21 @@ export const zh: Messages = {
   },
   search: {
     trigger: "搜索",
-    placeholder: "快速搜索"
+    quick: "快速搜索...",
+    placeholder: "搜索产品、页面和功能...",
+    recent: "最近访问",
+    noRecent: "暂无最近访问",
+    suggestions: "搜索提示",
+    actionsTitle: "页面和功能",
+    resultsTitle: "工具结果",
+    articleResultsTitle: "文章结果",
+    noResultsTitle: "没有找到结果",
+    noResultsDescription: "换个关键词，或者直接打开常用入口。",
+    browseTools: "浏览全部工具和分类",
+    readArticles: "阅读文章与资源整理",
+    submitTool: "推荐一个新的开源项目",
+    about: "了解本站和项目背景",
+    admin: "进入后台管理"
   },
   theme: {
     light: "浅色",
@@ -429,6 +443,9 @@ export const zh: Messages = {
     githubMetadataUnavailable: "请先填写有效的 GitHub 仓库地址。",
     featuredTool: "精选工具",
     regularTool: "普通工具",
+    createdAt: "收录时间",
+    createdAtHelp: "不填写则使用当前时间；填写后会按该时间显示和排序。",
+    createdAtAction: "选择时间",
     saveTool: "保存工具"
   },
   githubSettings: {

@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   CATEGORY_ICON_NAMES,
   MAX_CATEGORY_SVG_LENGTH,
@@ -45,6 +45,13 @@ export function AdminCategoryIconDialog({
   const [query, setQuery] = useState("");
   const [validationError, setValidationError] = useState(false);
   const [imageState, setImageState] = useState<{ source: string; status: CategoryIconImageStatus }>();
+  const iconGridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode !== "lucide") return;
+    iconGridRef.current
+      ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [mode]);
   const categoryLabel = getCategoryLabel(category, t);
   const trimmedCustomValue = customValue.trim();
   const isSvgInput = trimmedCustomValue.startsWith("<") ||
@@ -144,7 +151,7 @@ export function AdminCategoryIconDialog({
                 type="search"
                 value={query}
               />
-              <div className="admin-category-icon-grid" aria-label={text.lucideMode} role="group">
+              <div className="admin-category-icon-grid" aria-label={text.lucideMode} ref={iconGridRef} role="group">
                 {filteredNames.length ? filteredNames.map((name) => (
                   <button
                     aria-label={text.iconNames[name]}

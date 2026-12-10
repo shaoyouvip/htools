@@ -54,7 +54,7 @@ function seed(sqlite, suffix) {
 
 function backupData(sqlite) {
   return {
-    tools: [], telegramMessages: [], settings: [],
+    tools: [], telegramMessages: [], settings: [], toolAnalytics: [], toolAudience: [],
     articles: sqlite.prepare("SELECT * FROM articles").all(),
     contentSources: sqlite.prepare("SELECT * FROM content_sources").all(),
     contentItems: sqlite.prepare("SELECT * FROM content_items").all()

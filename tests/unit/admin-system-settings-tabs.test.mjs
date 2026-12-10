@@ -270,16 +270,24 @@ test("service settings controls expose their related help text", () => {
   );
   assert.match(settingsSource, /ariaDescribedBy="public-source-description"/);
   assert.match(turnstileCardSource, /<p id="turnstile-settings-description">/);
-  assert.match(turnstileCardSource, /id="turnstile-settings-configuration"/);
   assert.doesNotMatch(
     `${settingsSource}\n${settingsCardsSource}`,
     /(?:turnstile|telegram)NotConfigured/
   );
   assert.match(
     turnstileCardSource,
-    /ariaDescribedBy="turnstile-settings-description turnstile-settings-configuration"/
+    /ariaDescribedBy="turnstile-settings-description"/
   );
-  assert.match(settingsSource, /<p id="proxy-settings-description">/);
+  for (const [source, prefix] of [
+    [settingsSource, "ai"],
+    [imageBedCardSource, "image-bed"],
+    [telegramCardSource, "telegram"]
+  ]) {
+    assert.ok(source.includes(`<p id="${prefix}-settings-description">`));
+    assert.ok(source.includes(`ariaDescribedBy="${prefix}-settings-description"`));
+    assert.ok(source.includes(`aria-describedby="${prefix}-settings-description"`));
+  }
+  assert.match(settingsSource, /<span id="proxy-settings-description">/);
   assert.match(settingsSource, /id="proxy-settings-help"/);
   assert.match(
     settingsSource,
@@ -692,12 +700,12 @@ test("settings file pickers expose success and invalid states without changing t
   assert.match(securityCardSource, /security-settings-description global-operation-status/);
 });
 
-test("backup restore preflight requires the current format and reports actual data counts", () => {
-  assert.match(maintenanceSource, /SUPPORTED_BACKUP_VERSION = "4"/);
-  assert.match(maintenanceSource, /payload\.version !== SUPPORTED_BACKUP_VERSION/);
+test("backup restore preflight accepts v4 and v5 while reporting actual data counts", () => {
+  assert.match(maintenanceSource, /SUPPORTED_BACKUP_VERSIONS = \["4", "5"\] as const/);
+  assert.match(maintenanceSource, /isSupportedBackupVersion\(version\)/);
   assert.match(maintenanceSource, /"telegramMessages"/);
-  assert.match(maintenanceSource, /BACKUP_DATA_FIELDS\.some\(\(field\) => !Array\.isArray\(data\[field\]\)\)/);
-  assert.match(maintenanceSource, /counts: readBackupCounts\(data\)/);
+  assert.match(maintenanceSource, /BACKUP_DATA_FIELDS\.filter/);
+  assert.match(maintenanceSource, /counts: readBackupCounts\(normalizedData\)/);
   assert.match(maintenanceSource, /telegramMessages: readBackupCount\(data\.telegramMessages\)/);
   assert.doesNotMatch(maintenanceSource, /readBackupCounts\(payload\.counts/);
   assert.match(settingsSource, /maintenanceText\.backupRestoreConfirm\(backupPayload\.counts\)/);

@@ -235,11 +235,11 @@ export function SecuritySettingsCard({
           <div>
             <h3>{maintenanceText.securityTitle}</h3>
             <p id="security-settings-description">{maintenanceText.securityDescription}</p>
-            <p className="security-settings-updated-at">
-              {!loading && settings?.updatedAt
-                ? maintenanceText.securityUpdatedAt(formatAdminDate(settings.updatedAt))
-                : null}
-            </p>
+            {settings?.updatedAt && (
+              <p className="security-settings-updated-at">
+                {maintenanceText.securityUpdatedAt(formatAdminDate(settings.updatedAt))}
+              </p>
+            )}
           </div>
           <form aria-describedby="security-settings-description" className="admin-security-form" onSubmit={save}>
             <label>

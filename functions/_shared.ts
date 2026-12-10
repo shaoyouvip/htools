@@ -61,7 +61,7 @@ export type GitHubToolMetadata = {
   language: string;
   license: string;
   topics: string[];
-  updatedAt: string;
+  pushedAt: string;
 };
 
 export type GitHubAiContext = {
@@ -92,7 +92,7 @@ type GitHubRepoResponse = {
   topics?: unknown;
   stargazers_count?: number;
   forks_count?: number;
-  updated_at?: string;
+  pushed_at?: string;
 };
 
 type GitHubMetadataCacheEntry = {
@@ -136,6 +136,8 @@ export type ToolPayload = {
   githubLicense?: unknown;
   github_license?: unknown;
   featured?: unknown;
+  createdAt?: unknown;
+  created_at?: unknown;
 };
 
 export type ArticleRow = {
@@ -519,7 +521,7 @@ const initializedTelegramMessageDatabases = new WeakSet<D1Database>();
 const telegramMessageInitializationPromises = new WeakMap<D1Database, Promise<void>>();
 const DATABASE_SCHEMA_VERSION_KEY = "database_schema_version";
 // Increment this whenever SCHEMA_STATEMENTS or compatibility column upgrades change.
-const DATABASE_SCHEMA_VERSION = 18;
+const DATABASE_SCHEMA_VERSION = 19;
 const TELEGRAM_MESSAGE_COLUMNS = `id, resource_type, resource_id, custom_title,
   resource_data, category,
   chat_id, target_ref, message_id, message_markdown, media_enabled, media_url,
@@ -562,6 +564,40 @@ const TELEGRAM_PUSH_LOCK_TABLE_STATEMENT = `CREATE TABLE IF NOT EXISTS telegram_
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (resource_type, resource_id)
 )`;
+const TOOL_ANALYTICS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS tool_analytics_daily (
+  day TEXT NOT NULL, tool_id TEXT NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  views INTEGER NOT NULL, converted INTEGER NOT NULL, official INTEGER NOT NULL,
+  github INTEGER NOT NULL, demo INTEGER NOT NULL, last_at TEXT NOT NULL,
+  PRIMARY KEY(day, tool_id)
+)`,
+  `CREATE TABLE IF NOT EXISTS tool_analytics_audience (day TEXT PRIMARY KEY, visitors INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tool_analytics_keys (day TEXT PRIMARY KEY, salt TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tool_analytics_seen (day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY(day, visitor))`,
+  `CREATE TABLE IF NOT EXISTS tool_analytics_visits (
+  day TEXT NOT NULL, tool_id TEXT NOT NULL REFERENCES tools(id) ON DELETE CASCADE, visit TEXT NOT NULL,
+  viewed INTEGER NOT NULL DEFAULT 0, clicked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, tool_id, visit)
+)`,
+  `CREATE TRIGGER IF NOT EXISTS tool_analytics_new_visitor AFTER INSERT ON tool_analytics_seen BEGIN
+  INSERT INTO tool_analytics_audience(day, visitors) VALUES (NEW.day, 1)
+  ON CONFLICT(day) DO UPDATE SET visitors = visitors + 1;
+END`,
+];
+
+const TOOL_SORT_INDEX_SCHEMA = [
+  "DROP INDEX IF EXISTS idx_tools_latest_sort",
+  "DROP INDEX IF EXISTS idx_tools_category_latest_sort",
+  "DROP INDEX IF EXISTS idx_tools_featured_latest_sort",
+  `CREATE INDEX IF NOT EXISTS idx_tools_created_sort
+     ON tools (created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_category_created_sort
+     ON tools (category, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_tools_featured_created_sort
+     ON tools (featured, created_at DESC, id DESC)`,
+  "DROP INDEX IF EXISTS idx_tools_category",
+  "DROP INDEX IF EXISTS idx_tools_featured"
+];
+
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS tools (
     id TEXT PRIMARY KEY,
@@ -578,14 +614,7 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_tools_latest_sort
-     ON tools (updated_at DESC, created_at DESC, id DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_tools_category_latest_sort
-     ON tools (category, updated_at DESC, created_at DESC, id DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_tools_featured_latest_sort
-     ON tools (featured, updated_at DESC, created_at DESC, id DESC)`,
-  "DROP INDEX IF EXISTS idx_tools_category",
-  "DROP INDEX IF EXISTS idx_tools_featured",
+  ...TOOL_SORT_INDEX_SCHEMA,
   TELEGRAM_MESSAGE_TABLE_STATEMENT,
   TELEGRAM_MESSAGE_INDEX_STATEMENT,
   TELEGRAM_PUSH_LOCK_TABLE_STATEMENT,
@@ -720,6 +749,7 @@ const SCHEMA_STATEMENTS = [
     tags,
     tokenize='trigram'
   )`,
+  ...TOOL_ANALYTICS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS admin_login_attempts (
     client_key TEXT PRIMARY KEY,
     failed_count INTEGER NOT NULL DEFAULT 0,
@@ -951,13 +981,16 @@ export function jsonDeleted(
 }
 
 export const PUBLIC_API_CACHE_KEYS = {
-  tools: "tools-v2",
+  tools: "tools-v3",
   categories: "categories-v1",
   articles: "articles-v2",
   proxySettings: "proxy-settings-v1",
   siteSettingsBasic: "site-settings-basic-v2",
   siteSettingsFull: "site-settings-full-v2",
-  toolSource: "tool-source-v1"
+  toolSource: "tool-source-v1",
+  toolReleases: "tool-releases-v1",
+  toolRepo: "tool-repo-v1",
+  appUpdate: "app-update-v1"
 } as const;
 const PUBLIC_API_CACHE_VERSION_KEY = "public_api_cache_version";
 
@@ -1466,6 +1499,13 @@ async function initializeDatabaseSchema(db: D1Database) {
     return;
   }
 
+  if (storedVersion === 18) {
+    await db.batch([...TOOL_ANALYTICS_SCHEMA.map(sql => db.prepare(sql)),
+      ...TOOL_SORT_INDEX_SCHEMA.map(sql => db.prepare(sql)),
+      db.prepare("UPDATE app_settings SET value=?, updated_at=CURRENT_TIMESTAMP WHERE key=?").bind(String(DATABASE_SCHEMA_VERSION), DATABASE_SCHEMA_VERSION_KEY)]);
+    return;
+  }
+
   if (storedVersion > DATABASE_SCHEMA_VERSION) {
     throw new Error(
       `Database schema version ${storedVersion} is newer than supported version ${DATABASE_SCHEMA_VERSION}.`
@@ -1598,6 +1638,21 @@ export function validateToolPayload(payload: ToolPayload) {
     githubLicense,
     featured
   };
+}
+
+export function parseOptionalToolCreatedAt(payload: ToolPayload) {
+  const raw =
+    typeof payload.createdAt === "string"
+      ? payload.createdAt.trim()
+      : typeof payload.created_at === "string"
+        ? payload.created_at.trim()
+        : "";
+  if (!raw) return undefined;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new InvalidRequestError("createdAt must be a valid date.");
+  }
+  return parsed.toISOString();
 }
 
 export function validateArticlePayload(payload: ArticlePayload) {
@@ -3495,7 +3550,7 @@ export async function requireAdmin(request: Request, env: Env) {
   return null;
 }
 
-function normalizeAdminAiModel(value: unknown) {
+export function normalizeAdminAiModel(value: unknown) {
   const model = typeof value === "string" ? value.trim() : "";
   return ADMIN_AI_MODELS.find((option) => option === model) ?? DEFAULT_ADMIN_AI_MODEL;
 }
@@ -4470,7 +4525,7 @@ export async function loadGitHubToolMetadata(
   const [owner, repo] = repoPath.split("/");
   const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner.toLowerCase())}/${encodeURIComponent(repo.toLowerCase())}`;
   const cacheUrl = new URL(options.cacheBaseUrl || apiUrl);
-  cacheUrl.pathname = `/__htools-cache/github-metadata/${encodeURIComponent(owner.toLowerCase())}/${encodeURIComponent(repo.toLowerCase())}`;
+  cacheUrl.pathname = `/__htools-cache/github-metadata-v2/${encodeURIComponent(owner.toLowerCase())}/${encodeURIComponent(repo.toLowerCase())}`;
   cacheUrl.search = "";
   cacheUrl.hash = "";
   const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
@@ -4572,7 +4627,7 @@ export async function loadGitHubToolMetadata(
     language,
     license,
     topics,
-    updatedAt: readOptionalString(repoData.updated_at)
+    pushedAt: readOptionalString(repoData.pushed_at)
   };
 
   await writeGitHubMetadataCache(cacheKey, {

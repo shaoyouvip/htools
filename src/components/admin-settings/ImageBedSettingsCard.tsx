@@ -183,7 +183,7 @@ export function ImageBedSettingsCard({
           <div className="source-card-heading">
             <h3>{maintenanceText.imageBedTitle}</h3>
             <SettingsStatusBadge
-              ariaDescribedBy="image-bed-settings-description image-bed-settings-configuration"
+              ariaDescribedBy="image-bed-settings-description"
               disabled={saving || !settings?.available || (!settings.enabled && !hasSavedConfig)}
               disabledLabel={settings?.available && hasSavedConfig
                 ? maintenanceText.imageBedDisabled
@@ -193,12 +193,9 @@ export function ImageBedSettingsCard({
               onChange={toggleEnabled}
             />
             <p id="image-bed-settings-description">{maintenanceText.imageBedDescription}</p>
-            <div className="turnstile-config-help" id="image-bed-settings-configuration">
-              <span><code>IMGBED_TOKEN</code>{` = ${maintenanceText.imageBedTokenLabel}`}</span>
-            </div>
           </div>
           <form
-            aria-describedby="image-bed-settings-description image-bed-settings-configuration"
+            aria-describedby="image-bed-settings-description"
             className="proxy-settings-form"
             onSubmit={saveForm}
           >

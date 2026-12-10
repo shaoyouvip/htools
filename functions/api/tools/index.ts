@@ -20,10 +20,9 @@ type ToolCountRow = {
 };
 type ToolFilterKind = "all" | "category" | "featured";
 type PublicToolCursor = {
-  version: 1;
+  version: 2;
   filterKind: ToolFilterKind;
   filterValue: string;
-  updatedAt: string;
   createdAt: string;
   id: string;
 };
@@ -74,13 +73,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
 
       if (cursor) {
         conditions.push(
-          `(updated_at < ? OR
-            (updated_at = ? AND
-              (created_at < ? OR (created_at = ? AND id < ?))))`
+          `(created_at < ? OR
+            (created_at = ? AND id < ?))`
         );
         params.push(
-          cursor.updatedAt,
-          cursor.updatedAt,
           cursor.createdAt,
           cursor.createdAt,
           cursor.id
@@ -95,7 +91,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         db.prepare(
           `SELECT * FROM tools
            ${whereClause}
-           ORDER BY updated_at DESC, created_at DESC, id DESC
+           ORDER BY created_at DESC, id DESC
            LIMIT ?${pageNumber > 1 ? " OFFSET ?" : ""}`
         )
           .bind(...params, limit + 1, ...(pageNumber > 1 ? [offset] : []))
@@ -138,10 +134,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         nextCursor:
           hasMore && lastRow
             ? createCursor({
-                version: 1,
+                version: 2,
                 filterKind,
                 filterValue,
-                updatedAt: lastRow.updated_at,
                 createdAt: lastRow.created_at,
                 id: lastRow.id
               })
@@ -194,12 +189,9 @@ function parseCursor(
   try {
     const parsed = JSON.parse(decodeBase64Url(value)) as Partial<PublicToolCursor>;
     if (
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
       parsed.filterKind !== filterKind ||
       parsed.filterValue !== filterValue ||
-      typeof parsed.updatedAt !== "string" ||
-      !parsed.updatedAt ||
-      parsed.updatedAt.length > 64 ||
       typeof parsed.createdAt !== "string" ||
       !parsed.createdAt ||
       parsed.createdAt.length > 64 ||

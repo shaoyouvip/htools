@@ -4,6 +4,7 @@ import {
   json,
   jsonDeleted,
   jsonError,
+  parseOptionalToolCreatedAt,
   requireAdmin,
   toolFromRow,
   validateToolPayload,
@@ -23,30 +24,37 @@ export const onRequestPut: PagesFunction<Env> = async ({
   try {
     const id = String(params.id ?? "");
     const db = await getDatabase(env);
-    const payload = validateToolPayload((await request.json()) as object);
+    const rawBody = (await request.json()) as object;
+    const payload = validateToolPayload(rawBody);
+    const customCreatedAt = parseOptionalToolCreatedAt(rawBody);
     const now = new Date().toISOString();
 
-    await db.prepare(
-      `UPDATE tools
-       SET name = ?, description = ?, url = ?, demo_url = ?, image = ?, category = ?,
-           tags = ?, github_language = ?, github_license = ?, featured = ?, updated_at = ?
-       WHERE id = ?`
-    )
-      .bind(
-        payload.name,
-        payload.description,
-        payload.url,
-        payload.demoUrl,
-        payload.image,
-        payload.category,
-        JSON.stringify(payload.tags),
-        payload.githubLanguage,
-        payload.githubLicense,
-        payload.featured ? 1 : 0,
-        now,
-        id
-      )
-      .run();
+    const updateSql = customCreatedAt
+      ? `UPDATE tools
+         SET name = ?, description = ?, url = ?, demo_url = ?, image = ?, category = ?,
+             tags = ?, github_language = ?, github_license = ?, featured = ?, created_at = ?, updated_at = ?
+         WHERE id = ?`
+      : `UPDATE tools
+         SET name = ?, description = ?, url = ?, demo_url = ?, image = ?, category = ?,
+             tags = ?, github_language = ?, github_license = ?, featured = ?, updated_at = ?
+         WHERE id = ?`;
+    const bindings = [
+      payload.name,
+      payload.description,
+      payload.url,
+      payload.demoUrl,
+      payload.image,
+      payload.category,
+      JSON.stringify(payload.tags),
+      payload.githubLanguage,
+      payload.githubLicense,
+      payload.featured ? 1 : 0,
+      ...(customCreatedAt ? [customCreatedAt] : []),
+      now,
+      id
+    ];
+
+    await db.prepare(updateSql).bind(...bindings).run();
 
     const row = await db.prepare("SELECT * FROM tools WHERE id = ?")
       .bind(id)

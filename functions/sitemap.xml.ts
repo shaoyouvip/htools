@@ -6,8 +6,10 @@ import {
 import {
   createPublicArticleMetadata,
   createPublicUrl,
+  getLatestPublicDate,
   parsePublicDate
 } from "./_public-discovery";
+import { toolPath } from "../shared/tool-detail";
 
 const SITEMAP_HEADERS = {
   "Cache-Control": "public, max-age=300",
@@ -20,18 +22,17 @@ type SitemapArticleRow = Pick<
 >;
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
-  const urls = [
-    createUrlEntry(request.url, "/", "daily", "1.0"),
-    createUrlEntry(request.url, "/tools", "daily", "0.8"),
-    createUrlEntry(request.url, "/articles", "daily", "0.8"),
-    createUrlEntry(request.url, "/submit", "monthly", "0.5"),
-    createUrlEntry(request.url, "/about", "monthly", "0.5"),
-    createUrlEntry(request.url, "/privacy", "yearly", "0.3"),
-    createUrlEntry(request.url, "/terms", "yearly", "0.3")
-  ];
+  let latestToolDate = "";
+  let latestArticleDate = "";
+  const dynamicUrls: string[] = [];
 
   try {
     const db = await getDatabase(env);
+    const tools = await db.prepare("SELECT id, updated_at FROM tools ORDER BY id").all<{ id: string; updated_at: string }>();
+    latestToolDate = getLatestPublicDate(tools.results.map((tool) => tool.updated_at));
+    for (const tool of tools.results) {
+      dynamicUrls.push(createUrlEntry(request.url, toolPath(tool.id), "weekly", "0.7", tool.updated_at));
+    }
     const result = await db.prepare(
       `SELECT slug, cover_image, updated_at, published_at, created_at
        FROM articles
@@ -40,22 +41,36 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
        LIMIT 1000`
     ).all<SitemapArticleRow>();
 
-    urls.push(
-      ...result.results.map((article) => {
-        const metadata = createPublicArticleMetadata(request.url, article);
-
-        return createUrlEntry(
+    const articleEntries = result.results.map((article) => {
+      const metadata = createPublicArticleMetadata(request.url, article);
+      return {
+        dateModified: metadata.dateModified,
+        entry: createUrlEntry(
           request.url,
           metadata.url,
           "weekly",
           "0.7",
           metadata.dateModified
-        );
-      })
-    );
+        )
+      };
+    });
+    latestArticleDate = getLatestPublicDate(articleEntries.map((item) => item.dateModified));
+    dynamicUrls.push(...articleEntries.map((item) => item.entry));
   } catch {
     // Keep the sitemap useful even when a fresh deployment has not bound D1 yet.
   }
+
+  const latestSiteDate = getLatestPublicDate([latestToolDate, latestArticleDate]);
+  const urls = [
+    createUrlEntry(request.url, "/", "daily", "1.0", latestSiteDate),
+    createUrlEntry(request.url, "/tools", "daily", "0.8", latestToolDate),
+    createUrlEntry(request.url, "/articles", "daily", "0.8", latestArticleDate),
+    createUrlEntry(request.url, "/submit", "monthly", "0.5"),
+    createUrlEntry(request.url, "/about", "monthly", "0.5"),
+    createUrlEntry(request.url, "/privacy", "yearly", "0.3"),
+    createUrlEntry(request.url, "/terms", "yearly", "0.3"),
+    ...dynamicUrls
+  ];
 
   return new Response(createSitemap(urls), {
     headers: SITEMAP_HEADERS

@@ -276,11 +276,11 @@ test("GitHub counts are abbreviated at one decimal and never go negative", () =>
   }
 });
 
-test("unparsable update timestamps render as an empty string", () => {
-  assert.equal(adminDisplay.formatGitHubUpdatedAt(""), "");
-  assert.equal(adminDisplay.formatGitHubUpdatedAt("not a date"), "");
-  assert.equal(adminDisplay.formatGitHubUpdatedAt("2026-13-45"), "");
-  assert.notEqual(adminDisplay.formatGitHubUpdatedAt("2026-08-14T00:00:00Z"), "");
+test("unparsable pushed timestamps render as an empty string", () => {
+  assert.equal(adminDisplay.formatGitHubPushedAt(""), "");
+  assert.equal(adminDisplay.formatGitHubPushedAt("not a date"), "");
+  assert.equal(adminDisplay.formatGitHubPushedAt("2026-13-45"), "");
+  assert.notEqual(adminDisplay.formatGitHubPushedAt("2026-08-14T00:00:00Z"), "");
 });
 
 test("content previews only accept absolute HTTP image URLs", () => {

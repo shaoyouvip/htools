@@ -134,6 +134,18 @@ export function getGitHubRepoPath(url: string) {
   }
 }
 
+export function getPublicToolRepo(href?: string) {
+  if (!href || !/^https?:\/\/(?:www\.)?github\.com\//i.test(href)) return null;
+  const path = getGitHubRepoPath(href);
+  const [owner, repo] = path.split("/"), avatar = githubOwnerAvatar(owner);
+  if (!avatar || !repo || !/^[\w.-]+$/.test(repo) || /^(?:orgs|users|topics|settings|marketplace|features|collections|sponsors|explore)$/i.test(owner)) return null;
+  return { path, url: "https://github.com/" + path, avatar };
+}
+
+export function githubOwnerAvatar(owner: string) {
+  return /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(owner) ? "https://avatars.githubusercontent.com/" + encodeURIComponent(owner) + "?s=96" : "";
+}
+
 export function isGitHubRepoUrl(value: string) {
   return Boolean(getGitHubRepoPath(normalizeHttpUrlInput(value)));
 }

@@ -1,6 +1,6 @@
 {
   "name": "htools",
-  "version": "1.0.33",
+  "version": "1.0.34",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,9 +21,9 @@
     "db:init:remote": "wrangler d1 execute DB --remote --config wrangler.local.toml --file db/schema.sql"
   },
   "dependencies": {
-    "lucide-react": "^0.468.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
@@ -33,13 +33,13 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260801.1",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^5.1.1",
-    "postcss": "^8.5.26",
-    "typescript": "^5.9.2",
-    "vite": "^7.3.7",
-    "wrangler": "^4.151.0"
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "rolldown": "1.4.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "wrangler": "^4.173.1"
   }
 }

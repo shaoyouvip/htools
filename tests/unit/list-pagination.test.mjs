@@ -68,7 +68,7 @@ function createMockDatabase({
             if (call.binds[0] === "session_secret") {
               return sessionSecret ? { value: sessionSecret } : null;
             }
-            return { value: "18" };
+            return { value: "19" };
           }
           if (sql.includes("COUNT(*) AS total FROM articles")) return { total: 3 };
           if (sql.includes("COUNT(*) AS total") && sql.includes("content_items")) {

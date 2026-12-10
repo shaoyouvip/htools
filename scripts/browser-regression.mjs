@@ -545,6 +545,7 @@ export async function launchEdge(profilePath) {
   const executable = await findEdgeExecutable();
   await mkdir(profilePath, { recursive: true });
   const args = [
+    ...(process.env.HTOOLS_BROWSER_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
     "--headless=new",
     "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=0",
@@ -964,7 +965,7 @@ async function runRegression(options) {
   }
 }
 
-const CRITICAL_FLOW_PASSWORD = "htools-browser-regression";
+export const CRITICAL_FLOW_PASSWORD = "htools-browser-regression";
 const CRITICAL_FLOW_TOKEN = "123456789:htools_browser_regression_token";
 const CRITICAL_FLOW_TARGET = "-1001234567890";
 
@@ -983,20 +984,24 @@ async function getFreePort() {
   return port;
 }
 
-async function stopIsolatedPagesDev(child) {
+export async function stopIsolatedPagesDev(child) {
   if (!child || child.exitCode !== null) return;
 
   if (process.platform === "win32" && child.pid) {
-    await new Promise((resolveKill) => {
-      const taskkill = spawn(
-        "taskkill",
-        ["/PID", String(child.pid), "/T", "/F"],
-        { stdio: "ignore", windowsHide: true }
-      );
-      taskkill.once("exit", resolveKill);
-      taskkill.once("error", resolveKill);
-    });
-    return;
+    const taskkill = spawn(
+      "taskkill",
+      ["/PID", String(child.pid), "/T", "/F"],
+      { stdio: "ignore", windowsHide: true }
+    );
+    const completed = await Promise.race([
+      new Promise((resolveKill) => {
+        taskkill.once("exit", (code) => resolveKill(code === 0));
+        taskkill.once("error", () => resolveKill(false));
+      }),
+      wait(5000).then(() => false)
+    ]);
+    if (!completed && taskkill.exitCode === null) taskkill.kill();
+    if (completed || child.exitCode !== null) return;
   }
 
   child.kill("SIGTERM");
@@ -1007,7 +1012,7 @@ async function stopIsolatedPagesDev(child) {
   if (!exited && child.exitCode === null) child.kill("SIGKILL");
 }
 
-async function startIsolatedPagesDev(persistPath) {
+export async function startIsolatedPagesDev(persistPath) {
   const port = await getFreePort();
   const inspectorPort = await getFreePort();
   const args = [
@@ -1091,8 +1096,9 @@ async function seedCriticalFlowData(origin) {
   const now = new Date().toISOString();
   const backup = {
     source: "htools-backup",
-    version: "4",
+    version: "5",
     data: {
+      toolAnalytics: [], toolAudience: [],
       tools: [
         {
           id: "critical-recovery-tool",
@@ -1411,6 +1417,58 @@ async function installCriticalFlowHelpers(client) {
       click(option);
     };
 
+    async function toggleToolSidebar(workspace, toggle, collapsed, reverse = false) {
+      const grid = await waitFor(() => workspace.querySelector(".admin-tool-grid:has(> .admin-tool-card:not(.admin-resource-card-skeleton))"), "已加载的工具卡片网格");
+      const scroller = grid.parentElement, card = grid.firstElementChild;
+      const padding = getComputedStyle(scroller), tracks = getComputedStyle(grid);
+      const inset = parseFloat(padding.paddingLeft) + parseFloat(padding.paddingRight);
+      const columns = tracks.gridTemplateColumns.split(" ").length, gap = parseFloat(tracks.columnGap);
+      const head = card.querySelector(".admin-tool-card-head");
+      const read = () => ({
+        available: scroller.clientWidth - inset,
+        grid: grid.getBoundingClientRect().width,
+        card: card.getBoundingClientRect().width,
+        head: head.getBoundingClientRect().width
+      });
+      const start = read(), samples = [start];
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // 也观察滚动区；只观察网格会漏掉侧栏已在动、网格仍锁宽的帧。
+      const observer = new ResizeObserver(() => samples.push(read()));
+      for (const node of [scroller, grid, card, head]) observer.observe(node);
+      try {
+        click(toggle);
+        if (reverse) {
+          if (!reduced) await waitFor(() => samples.some(s => Math.abs(s.available - start.available) > 1), "侧栏开始移动");
+          click(toggle);
+        }
+        await waitFor(() => workspace.classList.contains("is-sidebar-collapsed") === collapsed &&
+          !workspace.classList.contains("is-sidebar-animating") &&
+          !workspace.getAnimations().some(a => a.transitionProperty === "grid-template-columns"), "侧栏切换完成");
+        const end = read();
+        samples.push(end);
+        const wrongEndpoint = reverse ? Math.abs(end.grid - start.grid) > 1 : collapsed ? end.grid <= start.grid : end.grid >= start.grid;
+        const outOfSync = samples.some(s => Math.abs(s.grid - s.available) > 1 ||
+          Math.abs(s.card - (s.available - (columns - 1) * gap) / columns) > 1 ||
+          Math.abs((s.card - s.head) - (start.card - start.head)) > 1);
+        const movedWithSidebar = samples.some(s => Math.abs(s.card - start.card) > 1 && (reverse || Math.abs(s.card - end.card) > 1));
+        if (wrongEndpoint || outOfSync || (!reduced && !movedWithSidebar) || grid.firstElementChild !== card ||
+            toggle.getAttribute("aria-expanded") !== String(!collapsed)) {
+          throw new Error("侧栏切换时，工具卡片应随可用宽度连续变化：" + JSON.stringify({ start, end, samples, reverse }));
+        }
+        if (collapsed && !reverse && scroller.scrollHeight > scroller.clientHeight) {
+          const top = scroller.scrollTop;
+          const lastHead = grid.lastElementChild.querySelector(".admin-tool-card-head");
+          try {
+            scroller.scrollTop = scroller.scrollHeight;
+            await waitFor(() => {
+              const box = lastHead.getBoundingClientRect(), viewport = scroller.getBoundingClientRect();
+              return box.bottom > viewport.top && box.top < viewport.bottom && Math.abs(box.width - end.head) <= 1;
+            }, "末张工具卡片滚入后使用当前列宽");
+          } finally { scroller.scrollTop = top; }
+        }
+      } finally { observer.disconnect(); }
+    }
+
     window.__htoolsCritical = {
       async login({ password }) {
         const form = await waitFor(() => document.querySelector(".auth-shell .auth-form"), "login form");
@@ -1455,12 +1513,7 @@ async function installCriticalFlowHelpers(client) {
           throw new Error("Clicking the admin identity container triggered logout.");
         }
 
-        click(toggle);
-        await waitFor(
-          () => workspace.classList.contains("is-sidebar-collapsed"),
-          "collapsed admin sidebar"
-        );
-        await sleep(350);
+        await toggleToolSidebar(workspace, toggle, true);
         const copyStyle = getComputedStyle(copy);
         const copyRect = copy.getBoundingClientRect();
         if (
@@ -1479,21 +1532,23 @@ async function installCriticalFlowHelpers(client) {
           throw new Error("Collapsed admin identity container still looks like a button.");
         }
         const logoutRect = logout.getBoundingClientRect();
-        const navigationButton = workspace.querySelector(".admin-sidebar-nav button");
-        const navigationRect = navigationButton.getBoundingClientRect();
-        const bottomButtons = Array.from(workspace.querySelectorAll(".admin-sidebar-bottom .icon-button"));
+        const navigation = workspace.querySelector(".admin-sidebar-nav");
+        const navigationRect = navigation.getBoundingClientRect();
+        const navigationButtons = navigation.querySelectorAll("button");
+        const bottomButtons = workspace.querySelectorAll(".admin-sidebar-bottom .icon-button");
+        const toggleRect = toggle.getBoundingClientRect();
         if (
-          !visible(navigationButton) ||
-          bottomButtons.length !== 3 ||
-          bottomButtons.some((button) => {
+          !navigationButtons.length ||
+          bottomButtons.length !== 4 ||
+          [...navigationButtons, ...bottomButtons].some((button) => {
             const rect = button.getBoundingClientRect();
             return !visible(button) ||
-              Math.abs(rect.width - navigationRect.width) > 1 ||
-              Math.abs(rect.height - navigationRect.height) > 1 ||
+              Math.abs(rect.width - toggleRect.width) > 1 ||
+              Math.abs(rect.height - toggleRect.height) > 1 ||
               Math.abs(rect.left + rect.width / 2 - navigationRect.left - navigationRect.width / 2) > 1;
           })
         ) {
-          throw new Error("收起侧栏的语言、主题和退出按钮必须与导航按钮等大且居中对齐。");
+          throw new Error("侧栏收起时，导航、语言、主题、关于和退出按钮应与顶栏折叠按钮等大，并在侧栏中居中。");
         }
         return {
           x: logoutRect.left + logoutRect.width / 2,
@@ -1503,12 +1558,51 @@ async function installCriticalFlowHelpers(client) {
       async restoreAdminIdentityCard() {
         const workspace = document.querySelector(".admin-workspace");
         const toggle = document.querySelector(".admin-sidebar-toggle");
-        if (workspace?.classList.contains("is-sidebar-collapsed")) click(toggle);
-        await waitFor(
-          () => !workspace.classList.contains("is-sidebar-collapsed"),
-          "expanded admin sidebar"
-        );
-        await sleep(350);
+        if (workspace?.classList.contains("is-sidebar-collapsed")) await toggleToolSidebar(workspace, toggle, false);
+        await toggleToolSidebar(workspace, toggle, false, true);
+        const featured = workspace.querySelector(".admin-tool-card .admin-featured-badge"), pressed = featured.getAttribute("aria-pressed");
+        click(featured);
+        const confirmation = await waitFor(() => document.getElementById("toggle-featured-dialog-description"), "工具精选确认框");
+        click(confirmation.closest(".dialog-panel").querySelector(".dialog-footer .ghost-button"));
+        await waitFor(() => !document.getElementById("toggle-featured-dialog-description"), "取消精选操作");
+        if (featured.getAttribute("aria-pressed") !== pressed) throw new Error("取消确认不应改变工具的精选状态。");
+        return true;
+      },
+      async inspectShortSidebar({ scope, expectScroll }) {
+        const isPublic = scope === "public";
+        const toggle = await waitFor(() => document.querySelector(isPublic ? ".mobile-menu-button" : ".admin-sidebar-toggle"), "手机导航开关");
+        click(toggle);
+        const sidebar = await waitFor(() => document.querySelector(isPublic ? ".mobile-nav-layer.is-open .mobile-nav-drawer" : ".is-mobile-sidebar-open .admin-sidebar"), "手机导航展开");
+        await Promise.all(sidebar.getAnimations().map(animation => animation.finished.catch(() => {})));
+        const prefix = isPublic ? ".mobile-nav-" : ".admin-sidebar-";
+        const nav = sidebar.querySelector("nav"), header = sidebar.querySelector(prefix + "head");
+        const footer = sidebar.querySelector(prefix + "bottom"), card = footer.querySelector(isPublic ? ".mobile-admin-card" : ".admin-user-card");
+        const accountAction = card.querySelector(".icon-button");
+        const [language, theme] = footer.querySelectorAll(prefix + "utility .icon-button");
+        const buttons = [...nav.querySelectorAll("button, a[href]")];
+        const rect = element => element.getBoundingClientRect();
+        const canHit = element => {
+          const { left, top, width, height } = rect(element);
+          return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        };
+        const headerTop = rect(header).top, footerTop = rect(footer).top;
+        const bottomRoom = (window.visualViewport?.height ?? window.innerHeight) - rect(footer).bottom;
+        if (rect(toggle).width !== 38 || rect(toggle).height !== 38 ||
+            buttons.length < 2 || buttons.some(button => rect(button).height < 44) ||
+            Math.round(rect(buttons[1]).top - rect(buttons[0]).bottom) !== 4 ||
+            Math.round(rect(theme).left - rect(language).right) !== 10 || Math.round(rect(card).top - rect(theme).bottom) !== 16 ||
+            Math.round(footerTop - rect(nav).bottom) < 12 || Math.round(bottomRoom) < 16 ||
+            !canHit(accountAction) || (nav.scrollHeight > nav.clientHeight + 1) !== expectScroll) {
+          throw new Error("手机菜单不应挤压点击区域、分区间距或底部操作。");
+        }
+        nav.scrollTop = nav.scrollHeight;
+        if ((expectScroll && (!nav.scrollTop || !["auto", "scroll"].includes(getComputedStyle(nav).overflowY))) ||
+            !canHit(buttons.at(-1)) || !canHit(accountAction) ||
+            Math.abs(rect(header).top - headerTop) > 1 || Math.abs(rect(footer).top - footerTop) > 1) {
+          throw new Error("只有菜单应滚动，最后一个导航入口和管理员操作都应能点到。");
+        }
+        click(sidebar.querySelector(isPublic ? ".mobile-nav-close" : ".admin-mobile-sidebar-close"));
+        await waitFor(() => toggle.getAttribute("aria-expanded") === "false" && (!isPublic || !document.querySelector(".mobile-nav-layer")), "手机导航关闭");
         return true;
       },
       async inspectMobileAdminCard() {
@@ -3622,12 +3716,21 @@ async function runCriticalFlows(options) {
       runCriticalBrowserAction(client, "exerciseRestoredServiceSettings")
     );
 
+    const checkShortSidebar = async (scope) => {
+      for (const [width, height, expectScroll] of [[375, 667, false], [667, 375, true]]) {
+        await setViewport(client, { width, height, mobile: true });
+        await runCriticalBrowserAction(client, "inspectShortSidebar", { scope, expectScroll });
+      }
+      await setViewport(client, REGRESSION_VIEWPORTS[3]);
+    };
     await setViewport(client, REGRESSION_VIEWPORTS[3]);
     await openCriticalFlowRoute(client, server.origin, "/");
+    await runStep("前台矮屏手机导航和底部操作", () => checkShortSidebar("public"));
     await runStep("前台手机管理员卡片点击边界", () =>
       runCriticalBrowserAction(client, "inspectMobileAdminCard")
     );
     await openCriticalFlowRoute(client, server.origin, "/admin/tools");
+    await runStep("矮屏手机侧栏的导航和底部操作", () => checkShortSidebar("admin"));
     await runStep("手机端工具弹窗", () =>
       runCriticalBrowserAction(client, "mobileToolDialog")
     );

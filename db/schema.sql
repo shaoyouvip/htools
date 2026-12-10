@@ -14,12 +14,15 @@ CREATE TABLE IF NOT EXISTS tools (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_tools_latest_sort
-  ON tools (updated_at DESC, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_tools_category_latest_sort
-  ON tools (category, updated_at DESC, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_tools_featured_latest_sort
-  ON tools (featured, updated_at DESC, created_at DESC, id DESC);
+DROP INDEX IF EXISTS idx_tools_latest_sort;
+DROP INDEX IF EXISTS idx_tools_category_latest_sort;
+DROP INDEX IF EXISTS idx_tools_featured_latest_sort;
+CREATE INDEX IF NOT EXISTS idx_tools_created_sort
+  ON tools (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tools_category_created_sort
+  ON tools (category, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tools_featured_created_sort
+  ON tools (featured, created_at DESC, id DESC);
 DROP INDEX IF EXISTS idx_tools_category;
 DROP INDEX IF EXISTS idx_tools_featured;
 
@@ -78,6 +81,29 @@ CREATE TABLE IF NOT EXISTS articles (
   published_at TEXT,
   content_item_id TEXT
 );
+
+CREATE TABLE IF NOT EXISTS tool_analytics_daily (
+  day TEXT NOT NULL, tool_id TEXT NOT NULL REFERENCES tools(id) ON DELETE CASCADE,
+  views INTEGER NOT NULL, converted INTEGER NOT NULL, official INTEGER NOT NULL,
+  github INTEGER NOT NULL, demo INTEGER NOT NULL, last_at TEXT NOT NULL,
+  PRIMARY KEY(day, tool_id)
+);
+
+CREATE TABLE IF NOT EXISTS tool_analytics_audience (day TEXT PRIMARY KEY, visitors INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS tool_analytics_keys (day TEXT PRIMARY KEY, salt TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS tool_analytics_seen (day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY(day, visitor));
+
+CREATE TABLE IF NOT EXISTS tool_analytics_visits (
+  day TEXT NOT NULL, tool_id TEXT NOT NULL REFERENCES tools(id) ON DELETE CASCADE, visit TEXT NOT NULL,
+  viewed INTEGER NOT NULL DEFAULT 0, clicked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, tool_id, visit)
+);
+
+CREATE TRIGGER IF NOT EXISTS tool_analytics_new_visitor AFTER INSERT ON tool_analytics_seen BEGIN
+  INSERT INTO tool_analytics_audience(day, visitors) VALUES (NEW.day, 1)
+  ON CONFLICT(day) DO UPDATE SET visitors = visitors + 1;
+END;
 
 CREATE TABLE IF NOT EXISTS admin_login_attempts (
   client_key TEXT PRIMARY KEY,
@@ -321,7 +347,7 @@ WHERE content_item_id IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM content_items WHERE id = articles.content_item_id);
 
 INSERT INTO app_settings (key, value, updated_at)
-VALUES ('database_schema_version', '18', CURRENT_TIMESTAMP)
+VALUES ('database_schema_version', '19', CURRENT_TIMESTAMP)
 ON CONFLICT(key) DO UPDATE SET
   value = excluded.value,
   updated_at = CURRENT_TIMESTAMP;

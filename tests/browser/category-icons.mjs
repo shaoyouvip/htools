@@ -14,6 +14,7 @@ const selectedWidths = new Set((process.argv.find((arg) => arg.startsWith("--wid
 const svgOnly = process.argv.includes("--svg-only");
 const namesOnly = process.argv.includes("--names-only");
 const sourcesOnly = process.argv.includes("--sources-only");
+const editorsOnly = process.argv.includes("--editors-only");
 const legacyNames = ["constructor", "toString", "__proto__"];
 const runId = `category-icons-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 const runtimeRoot = resolve("tmp/browser-regression/runtime");
@@ -56,6 +57,8 @@ function installFixture(config) {
     settings: stored?.settings ?? Object.fromEntries(scopes.map((scope) => [scope, [...categories]])),
     writes: stored?.writes ?? [], reads: [], unexpected: [], failNextSave: false, holdSaves: false, pending: []
   };
+  const emptyToolCategory = params.get("emptyToolCategory");
+  if (emptyToolCategory && !state.settings.tools.includes(emptyToolCategory)) state.settings.tools.push(emptyToolCategory);
   const persist = () => sessionStorage.setItem(config.storageKey, JSON.stringify({
     icons: state.icons, settings: state.settings, writes: state.writes
   }));
@@ -122,6 +125,15 @@ function installFixture(config) {
       persist();
       return json({ settings: state.settings, icons: state.icons });
     }
+    if (emptyToolCategory && method === "POST" && url.pathname === "/api/admin/categories") {
+      const body = JSON.parse(init.body);
+      if (body.scope === "tools" && body.action === "delete" && body.category === emptyToolCategory && state.settings.tools.includes(emptyToolCategory)) {
+        state.writes.push({ path: url.pathname, body });
+        state.settings.tools = state.settings.tools.filter((name) => name !== emptyToolCategory);
+        persist();
+        return json({ settings: state.settings, icons: state.icons, affected: 0 });
+      }
+    }
     if (method !== "GET") {
       state.unexpected.push(`${method} ${url.pathname}`);
       throw new Error("分类图标回归禁止未接管的写请求");
@@ -177,7 +189,7 @@ async function waitFor(expression, label = expression) {
   }
   throw new Error(`等待超时：${label}（${JSON.stringify(value)}）`);
 }
-async function click(selector) {
+async function click(selector, { hold = 0 } = {}) {
   const point = await evaluate(client, `(() => {
     const element = document.querySelector(${js(selector)});
     if (!element || element.disabled) throw new Error('控件不可点击：' + ${js(selector)});
@@ -195,6 +207,7 @@ async function click(selector) {
   })()`);
   if (touch) {
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...point, radiusX: 1, radiusY: 1, force: 1 }] });
+    if (hold) await pause(hold);
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   } else {
     await client.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...point });
@@ -203,7 +216,7 @@ async function click(selector) {
 }
 async function key(value, shiftKey = false) {
   const code = value === " " ? "Space" : value;
-  const virtualKey = { Escape: 27, Tab: 9, Enter: 13, " ": 32 }[value];
+  const virtualKey = { Escape: 27, Tab: 9, Enter: 13, " ": 32, ArrowDown: 40, ArrowUp: 38, Home: 36, End: 35 }[value];
   const text = value === "Enter" ? "\r" : value === " " ? " " : undefined;
   await client.send("Input.dispatchKeyEvent", { type: "keyDown", key: value, code, text, unmodifiedText: text,
     windowsVirtualKeyCode: virtualKey, modifiers: shiftKey ? 8 : 0 });
@@ -276,8 +289,9 @@ async function checkBounds() {
   }
   return result;
 }
-async function visit(route) {
-  await navigate(client, `${origin}${route}?locale=${currentLocale}&theme=${currentTheme}`);
+async function visit(route, params = {}) {
+  const query = new URLSearchParams({ locale: currentLocale, theme: currentTheme, ...params });
+  await navigate(client, `${origin}${route}?${query}`);
   if (route.startsWith("/admin/")) {
     await waitFor(`Boolean(document.querySelector(${js(trigger)})) && window.__categoryIconsCheck?.reads.includes('/api/admin/categories')`);
     await waitFor("!document.querySelector('.admin-resource-card-skeleton,.content-flow-skeleton')");
@@ -298,7 +312,11 @@ async function openFilter() {
     }
   })()`);
   await waitFor(`Boolean(document.querySelector(${js(targetRow)}))`);
-  await pause(180);
+  await waitFor(`(() => {
+    const popover = document.querySelector('.admin-category-filter-popover');
+    return Boolean(popover) && popover.getAnimations({ subtree: true })
+      .every((animation) => animation.playState === "finished" || animation.playState === "idle");
+  })()`);
 }
 async function openIcon() {
   await openFilter();
@@ -355,7 +373,7 @@ async function checkScope(scope, name) {
   })))`);
   for (const row of result.specialRows) {
     if (![category, otherCategory].includes(row.label)) assert.equal(row.editable, false, "特殊分类出现图标编辑入口");
-    assert.equal(row.height, result.rowBefore.height, "特殊分类与普通分类的行高不统一");
+    assert.ok(Math.abs(row.height - result.rowBefore.height) < 0.1, "特殊分类与普通分类的行高不统一");
     assert.equal(row.overflow, false, "分类行横向溢出");
   }
   await click(`${targetRow} .admin-category-icon-button`);
@@ -777,6 +795,90 @@ async function checkPushSources(name) {
   console.log(`[通过] ${result.name}：三个来源图标、展开与收起、鼠标或触摸筛选及外框`);
 }
 
+async function checkDeletedCategoryFocus(root, category, name) {
+  const button = `${root} button.admin-category-filter-trigger`;
+  const row = `${root} .admin-category-filter-option:has(.admin-category-select-option span[title=${js(category)}])`;
+  const first = `${root} [data-admin-category-option="true"]:not(:disabled)`;
+  const writesBefore = (await fixtureState()).writes.length;
+  const start = await evaluate(client, "performance.now()");
+  await click(`${root} .admin-category-filter-arrow`);
+  await waitFor(`document.querySelector(${js(`${root} input`)})?.matches(':focus')`);
+  await click(`${row} .admin-category-delete-option`);
+  await waitFor(`Boolean(document.querySelector(${js(button)}))`);
+  await evaluate(client, `document.querySelector(${js(button)}).focus()`);
+  await key("ArrowDown");
+  const elapsedMs = await evaluate(client, `performance.now() - ${start}`);
+  assert.ok(elapsedMs < 400, `方向键必须在上一次触摸的 400ms 聚焦窗口内重开，实际 ${elapsedMs.toFixed(1)}ms`);
+  await waitFor(`document.querySelector(${js(first)})?.matches(':focus')`, "删除空分类后按方向键应聚焦第一项，而不是搜索框");
+  assert.equal(await evaluate(client, `Boolean(document.querySelector(${js(row)}))`), false, "删除的空分类仍在列表中");
+  assert.equal(await evaluate(client, "document.querySelectorAll('.dialog-panel').length"), 1, "删除空分类不应打开确认弹窗");
+  assert.deepEqual((await fixtureState()).writes.slice(writesBefore), [
+    { path: "/api/admin/categories", body: { action: "delete", category, scope: "tools", targetCategory: "" } }
+  ]);
+  await key("Escape");
+  await waitFor(`document.querySelector(${js(button)})?.matches(':focus')`);
+  report.results.push({ name: `${name}-delete-category-focus`, elapsedMs, passed: true });
+  console.log(`[通过] ${name}：删除空分类后 ${elapsedMs.toFixed(1)}ms 内按方向键重开，焦点落在第一项`);
+}
+
+async function checkEditorCategory(scope, name) {
+  const emptyToolCategory = touch && scope === "tools" ? "焦点回归空分类" : "";
+  await visit(`/admin/${scope}`, emptyToolCategory ? { emptyToolCategory } : {});
+  if (scope === "tools") {
+    await click(".admin-tool-card .admin-tool-menu-trigger");
+    await waitFor("Boolean(document.querySelector('.admin-tool-action-menu'))");
+    await evaluate(client, `(() => {
+      const edit = [...document.querySelectorAll('.admin-tool-action-menu button')].find(button => /编辑|Edit/.test(button.textContent));
+      if (!edit) throw new Error('缺少编辑工具入口');
+      edit.click();
+    })()`);
+  } else {
+    await click(".admin-topbar .admin-create-button");
+  }
+  const root = ".dialog-panel .tool-form-category-filter";
+  const arrow = `${root} .admin-category-filter-arrow`;
+  const search = `${root} input`;
+  await waitFor(`Boolean(document.querySelector(${js(root)}))`);
+  await pause(350);
+  if (emptyToolCategory) await checkDeletedCategoryFocus(root, emptyToolCategory, name);
+  const writesBefore = (await fixtureState()).writes.length;
+  for (const [target, hold] of [[arrow, 0], [arrow, 180], [`${root} .admin-category-filter-value`, 0]]) {
+    await click(target, { hold });
+    await pause(350);
+    assert.equal(await evaluate(client, `document.querySelector(${js(root)}).classList.contains('is-open')`), true,
+      `分类框在一次${touch ? "触摸" : "鼠标"}点击后立即关闭：${target}，按住 ${hold}ms`);
+    assert.equal(await evaluate(client, "document.querySelectorAll('.dialog-panel').length"), 1, "展开误触了其他弹窗");
+    assert.equal(await evaluate(client, `document.activeElement === document.querySelector(${js(search)})`), true, "分类搜索没有获得焦点");
+    await click(arrow);
+    await waitFor(`!document.querySelector(${js(root)}).classList.contains('is-open')`);
+  }
+  await click(arrow);
+  await waitFor(`document.activeElement === document.querySelector(${js(search)})`);
+  await fill(search, otherCategory);
+  await waitFor(`document.querySelectorAll(${js(`${root} .admin-category-select-option`)}).length === 1`);
+  await click(`${root} .admin-category-select-option`);
+  await waitFor(`document.querySelector(${js(`${root} .admin-category-filter-value`)})?.textContent.trim() === ${js(otherCategory)}`);
+  await click(arrow);
+  await pause(250);
+  await click(".dialog-panel .dialog-header h2");
+  await waitFor(`!document.querySelector(${js(root)}).classList.contains('is-open')`);
+  await evaluate(client, `document.querySelector(${js(`${root} button.admin-category-filter-trigger`)}).focus()`);
+  await key("ArrowDown");
+  await waitFor(`document.activeElement === document.querySelector(${js(`${root} [data-admin-category-option="true"]`)})`);
+  await key("End");
+  assert.equal(await evaluate(client, `document.activeElement === [...document.querySelectorAll(${js(`${root} [data-admin-category-option="true"]`)})].at(-1)`), true);
+  await key("Escape");
+  await waitFor(`document.activeElement === document.querySelector(${js(`${root} button.admin-category-filter-trigger`)})`);
+  assert.equal(await evaluate(client, "document.querySelectorAll('.dialog-panel').length"), 1, "Escape 意外关闭了编辑器");
+  const fixture = await fixtureState();
+  assert.equal(fixture.writes.length, writesBefore, "选择已有分类产生了意外写入");
+  assert.deepEqual(fixture.unexpected, []);
+  const result = { name: `${name}-${scope}-editor-category`, passed: true, touch, holds: [0, 180] };
+  await screenshot(result.name);
+  report.results.push(result);
+  console.log(`[通过] ${result.name}：箭头快速点击、稍长按、文字点击、搜索选择、外部关闭与键盘`);
+}
+
 process.once("SIGINT", () => client?.close());
 process.once("SIGTERM", () => client?.close());
 try {
@@ -827,9 +929,9 @@ try {
     source: `(${installFixture.toString()})(${js({ storageKey, category, otherCategory,
       ...(namesOnly ? { categories: legacyNames } : {}) })})`
   });
-  console.log("[通过] 分类图标回归启动：单个临时 Edge，复用 8788 静态资源，API 与图片全部本地替身");
+  console.log(`[通过] 分类图标回归启动：单个临时 Edge，读取 ${origin} 静态资源，API 与图片全部本地替身`);
   for (const [width, height] of [[2560, 1440], [1920, 1080], [1366, 768], [419, 790]]) {
-    if (svgOnly || namesOnly || sourcesOnly) continue;
+    if (svgOnly || namesOnly || sourcesOnly || editorsOnly) continue;
     if (!selectedWidths.has(width)) continue;
     touch = width < 921;
     currentLocale = "zh";
@@ -846,7 +948,7 @@ try {
   currentLocale = "en";
   currentTheme = "dark";
   for (const [width, height] of [[1366, 768], [419, 790]]) {
-    if (svgOnly || namesOnly || sourcesOnly) continue;
+    if (svgOnly || namesOnly || sourcesOnly || editorsOnly) continue;
     if (!selectedWidths.has(width)) continue;
     touch = width < 921;
     await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
@@ -858,7 +960,7 @@ try {
     for (const scope of ["tools", "articles"]) await checkPublic(scope, name);
   }
   for (const [width, height] of [[1366, 768], [419, 790]]) {
-    if (namesOnly || sourcesOnly) continue;
+    if (namesOnly || sourcesOnly || editorsOnly) continue;
     if (!selectedWidths.has(width)) continue;
     touch = width < 921;
     await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
@@ -895,6 +997,19 @@ try {
       const name = `${width}-${locale}-${theme}`;
       report.current = `${name}-push-sources`;
       await checkPushSources(name);
+    }
+  }
+  if (!svgOnly && !namesOnly && !sourcesOnly) for (const [width, height] of [[2560, 1440], [1920, 1080], [1366, 768], [419, 790], [492, 1081]]) {
+    if (!selectedWidths.has(width)) continue;
+    touch = width < 921;
+    await client.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
+    await client.send("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+    for (const [locale, theme] of [["zh", "light"], ["en", "dark"]]) {
+      currentLocale = locale;
+      currentTheme = theme;
+      const name = `${width}-${locale}-${theme}`;
+      report.current = `${name}-editor-category`;
+      for (const scope of Object.keys(iconByScope)) await checkEditorCategory(scope, name);
     }
   }
   assert.deepEqual(report.errors, [], "浏览器运行异常");

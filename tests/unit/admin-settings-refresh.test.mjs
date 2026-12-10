@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { transpileTypeScript } from "../helpers/typescript.mjs";
 
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const hookUrl = moduleUrl(`
@@ -32,10 +32,7 @@ const apiUrl = moduleUrl(`
 const { setRuntime } = await import(hookUrl);
 const { setApi } = await import(apiUrl);
 const panelSource = await readFile(new URL("../../src/components/AdminPanelStates.tsx", import.meta.url), "utf8");
-const panelModule = moduleUrl(ts.transpileModule(panelSource, {
-  fileName: "AdminPanelStates.tsx",
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-}).outputText
+const panelModule = moduleUrl(transpileTypeScript(panelSource, { fileName: "AdminPanelStates.tsx" })
   .replaceAll('from "react/jsx-runtime"', `from "${import.meta.resolve("react/jsx-runtime")}"`)
   .replaceAll('from "lucide-react"', `from "${import.meta.resolve("lucide-react")}"`)
   .replaceAll('from "../article-helpers"', `from "${moduleUrl("export const isChineseLocaleText = () => true;")}"`));
@@ -65,10 +62,7 @@ const replacements = {
 
 async function loadComponent(name) {
   const source = await readFile(new URL(`../../src/components/admin-settings/${name}.tsx`, import.meta.url), "utf8");
-  let code = ts.transpileModule(source, {
-    fileName: `${name}.tsx`,
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-  }).outputText;
+  let code = transpileTypeScript(source, { fileName: `${name}.tsx` });
   for (const [specifier, replacement] of Object.entries(replacements)) {
     code = code.replaceAll(`from "${specifier}"`, `from "${replacement}"`);
   }
@@ -274,6 +268,36 @@ test("GitHub 切换语言保留草稿，备份恢复读取失败后重试仍以�
     assert.equal(mounted.find((node) => node.type === "input")[0].props.value, card.value);
   } finally { mounted.unmount(); }
 });
+
+for (const updatedAt of ["", "2026-11-10T04:00:00.000Z"]) {
+  test(`安全设置${updatedAt ? "有" : "无"}更新时间时，骨架沿用实际内容结构`, async () => {
+    const Component = await loadComponent("SecuritySettingsCard");
+    const requests = [];
+    const mounted = mount(Component, { load: () => {
+      const request = deferred();
+      requests.push(request);
+      return request.promise;
+    } }, { maintenanceText: { securityUpdatedAt: (value) => `更新：${value}` } });
+    const metadata = () => mounted.find((node) => node.props?.className === "security-settings-updated-at");
+    const settings = { passwordConfigured: true, source: "database", updatedAt };
+    try {
+      assert.equal(metadata().length, 0, "首次读取前不应为未知更新时间添加空白行");
+      requests[0].resolve(settings);
+      await mounted.flush();
+      const expectedText = updatedAt ? [`更新：${updatedAt}`] : [];
+      assert.deepEqual(metadata().map((node) => node.props.children), expectedText);
+      const contentTypes = mounted.find((node) => typeof node.type === "string").map((node) => node.type);
+      mounted.render({ reloadKey: 1 });
+      await mounted.flush();
+      assert.equal(mounted.find((node) => node.props?.["aria-busy"] === true).length, 1);
+      assert.deepEqual(metadata().map((node) => node.props.children), expectedText, "刷新骨架应保留已知时间文本的实际占位");
+      assert.deepEqual(mounted.find((node) => typeof node.type === "string").map((node) => node.type), contentTypes);
+      requests[1].resolve(settings);
+      await mounted.flush();
+      assert.deepEqual(metadata().map((node) => node.props.children), expectedText);
+    } finally { mounted.unmount(); }
+  });
+}
 
 for (const card of [
   ...cards,

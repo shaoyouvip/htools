@@ -14,8 +14,17 @@
     <link rel="alternate" type="application/feed+json" title="HTools JSON Feed" href="/rss.json" />
     <link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin />
     <link rel="dns-prefetch" href="//challenges.cloudflare.com" />
+    <style>
+      html[data-js-boot="1"] #root[data-ssr-fallback="true"] {
+        display: none;
+      }
+    </style>
     <script>
       (() => {
+        document.documentElement.dataset.jsBoot = "1";
+        window.setTimeout(() => {
+          delete document.documentElement.dataset.jsBoot;
+        }, 3000);
         try {
           const storedMode = localStorage.getItem("htools_theme");
           const mode =

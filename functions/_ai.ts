@@ -12,6 +12,7 @@ import {
 import {
   ADMIN_AI_DOCUMENT_EXTENSIONS,
   ADMIN_AI_DOCUMENT_MAX_BYTES,
+  type AdminAiModel,
   type AdminAiTask
 } from "../shared/admin-ai";
 
@@ -153,8 +154,19 @@ function isAdminAiTagTask(task: AdminAiTask) {
   return task === "tool_tags" || task === "article_tags" || task === "content_tags" || task === "telegram_tags";
 }
 
-function buildPrompt(task: AdminAiTask, locale: "zh" | "en", input: AdminAiInput) {
+const NO_THINK_MODELS = new Set<AdminAiModel>(["@cf/qwen/qwen3-30b-a3b-fp8"]);
+
+export function buildAdminAiPrompt(
+  task: AdminAiTask,
+  locale: "zh" | "en",
+  input: AdminAiInput,
+  model?: AdminAiModel
+) {
   const language = locale === "zh" ? "Simplified Chinese" : "English";
+  const lengthGuide =
+    locale === "zh"
+      ? "Write 2-3 clear sentences (roughly 80-180 Chinese characters, strictly under 600 characters)."
+      : "Write 2-3 clear sentences (roughly 25-55 words, strictly under 600 characters).";
   const title = clip(input.title, MAX_TITLE_LENGTH);
   const description = clip(input.description, MAX_FIELD_LENGTH);
   const summary = clip(input.summary, MAX_FIELD_LENGTH);
@@ -173,7 +185,7 @@ function buildPrompt(task: AdminAiTask, locale: "zh" | "en", input: AdminAiInput
   });
 
   const common = [
-    "/no_think",
+    model && NO_THINK_MODELS.has(model) ? "/no_think" : "",
     `Write in ${language}.`,
     "Use only facts present in the source; do not invent features, links, versions, platforms, or metrics.",
     github
@@ -181,7 +193,7 @@ function buildPrompt(task: AdminAiTask, locale: "zh" | "en", input: AdminAiInput
       : "",
     "If the source is too short, keep the original wording instead of guessing.",
     "Preserve every Markdown link destination and hashtag exactly when they are present.",
-    "Return only one valid JSON object. Do not wrap it in Markdown fences.",
+    "Return only one valid JSON object. Do not wrap it in Markdown fences or include extra commentary.",
     `Source JSON: ${source}`
   ].filter(Boolean).join("\n");
 
@@ -198,19 +210,19 @@ function buildPrompt(task: AdminAiTask, locale: "zh" | "en", input: AdminAiInput
   }
 
   if (task === "tool_description") {
-    return `${common}\nImprove only the tool description as one concise paragraph (under 600 characters). Do not generate or change tags. Return exactly {"description": string}.`;
+    return `${common}\nImprove only the tool description as one concise, practical directory paragraph. ${lengthGuide} State directly what the tool does, its key strengths, and ideal use cases; avoid filler openings or hype. Do not generate or change tags. Return exactly {"description": string}.`;
   }
 
   if (isAdminAiTagTask(task)) {
-    return `${common}\nGenerate only 3-8 factual tags for this content. Do not write or change the description, summary, or body. Return exactly {"tags": string[]}.`;
+    return `${common}\nGenerate only 3-6 specific, deduplicated short tag phrases (up to 8 max) grounded in the source. Avoid generic filler tags such as Tool, Software, Website, Open Source, 工具, 开源, 软件, 网站. Keep technical names, frameworks, and protocols in standard English (e.g., Cloudflare, Docker, MCP, React, TypeScript) without leading #. Do not write or change the description, summary, or body. Return exactly {"tags": string[]}.`;
   }
 
   if (task === "article_summary" || task === "content_summary") {
-    return `${common}\nWrite only a clear summary (under 600 characters). Do not generate or change tags. Keep the summary separate from the body and do not add a title. Return exactly {"summary": string}.`;
+    return `${common}\nWrite only a clear, direct summary. ${lengthGuide} Focus on the main takeaway and practical value; avoid filler openings, do not add a title, and do not generate or change tags. Return exactly {"summary": string}.`;
   }
 
   if (task === "telegram_description") {
-    return `${common}\nWrite only one concise Telegram description (under 600 characters). Keep it as a normal paragraph or preserve the source blockquote style when the source description uses a blockquote. Do not generate or change tags, links, or the title. Return exactly {"description": string}.`;
+    return `${common}\nWrite only one concise, readable Telegram description (roughly 60-180 Chinese characters or 20-50 English words, strictly under 600 characters). Keep it as a normal paragraph or preserve the source blockquote style when the source description uses a blockquote. Do not generate or change tags, links, or the title. Return exactly {"description": string}.`;
   }
 
   throw new InvalidRequestError("AI task is not supported.");
@@ -239,7 +251,7 @@ function getDocumentExtension(name: string) {
 function parseResponse(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object") {
     const response = (value as { response?: unknown }).response;
-    if (typeof response === "string") return parseJsonText(response);
+    if (typeof response === "string") return parseAdminAiJsonText(response);
     if (response && typeof response === "object") {
       const responseObject = response as Record<string, unknown>;
       if ("description" in responseObject || "summary" in responseObject) {
@@ -248,19 +260,19 @@ function parseResponse(value: unknown): Record<string, unknown> {
       const responseChoices = responseObject.choices;
       if (Array.isArray(responseChoices)) {
         const content = readChoiceContent(responseChoices[0]);
-        if (content) return parseJsonText(content);
+        if (content) return parseAdminAiJsonText(content);
       }
       return responseObject;
     }
     const choices = (value as { choices?: unknown }).choices;
     if (Array.isArray(choices)) {
       const content = readChoiceContent(choices[0]);
-      if (content) return parseJsonText(content);
+      if (content) return parseAdminAiJsonText(content);
     }
     return value as Record<string, unknown>;
   }
 
-  if (typeof value === "string") return parseJsonText(value);
+  if (typeof value === "string") return parseAdminAiJsonText(value);
   throw new AdminAiError("Workers AI returned an invalid response.", "AI_RESPONSE_INVALID");
 }
 
@@ -274,8 +286,9 @@ function readChoiceContent(value: unknown) {
   return typeof choice.text === "string" ? choice.text : "";
 }
 
-function parseJsonText(value: string) {
+export function parseAdminAiJsonText(value: string) {
   const cleaned = value
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "");
@@ -406,7 +419,7 @@ export async function generateAdminAi(
           },
           {
             role: "user",
-            content: buildPrompt(taskValue, locale, input)
+            content: buildAdminAiPrompt(taskValue, locale, input, settings.model)
           }
         ],
         max_tokens: 700,

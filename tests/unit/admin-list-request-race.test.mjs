@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { transpileTypeScript, parseTypeScript } from "../helpers/typescript.mjs";
 
 const adminSource = await readFile(
   new URL("../../src/AdminApp.tsx", import.meta.url),
@@ -192,7 +193,7 @@ test("card-level featured and publish toggles require confirmation before mutati
   );
   assert.match(
     adminSource,
-    /onToggleFeatured=\{\(\) => requestToggleFeatured\(tool\)\}/
+    /toggleFeatured: requestToggleFeatured[\s\S]*toolCardActionsRef\.current = toolCardActions[\s\S]*onToggleFeatured=\{\(\) => toolCardActionsRef\.current\.toggleFeatured\(tool\)\}/
   );
   assert.match(
     adminSource,
@@ -320,12 +321,12 @@ test("article editor accepts only the latest detail request", () => {
 
 function extractFunctions(source, names, fileName = "AdminApp.tsx") {
   const found = new Map();
-  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const tree = parseTypeScript(fileName, source);
   const visit = (node) => {
     if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
       found.set(node.name.text, node.getText(tree).replace(/^export\s+/, ""));
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(tree);
   return names.map((name) => {
@@ -340,9 +341,7 @@ const listFunctionNames = [
   "handleDelete", "handleDeleteArticle", "handleDeleteContentSource", "handleDeleteTelegramPush"
 ];
 const listFunctions = extractFunctions(adminSource, listFunctionNames);
-const listProgram = ts.transpileModule(listFunctions, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-}).outputText;
+const listProgram = transpileTypeScript(listFunctions);
 
 function pendingResult() {
   let resolve;
@@ -559,9 +558,7 @@ test("订阅追加的空统计保留首屏值，刷新替换统计且过期追�
 
 test("公共错误组件重试期间保留错误文本并禁用重试按钮", async () => {
   const panelSource = await readFile(new URL("../../src/components/AdminPanelStates.tsx", import.meta.url), "utf8");
-  const program = ts.transpileModule(extractFunctions(panelSource, ["AdminInitialLoadError"], "AdminPanelStates.tsx"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React }
-  }).outputText;
+  const program = transpileTypeScript(extractFunctions(panelSource, ["AdminInitialLoadError"], "AdminPanelStates.tsx"), { fileName: "fragment.tsx", jsx: "classic" });
   const Component = new Function("React", "RefreshCw", `${program}; return AdminInitialLoadError;`)(React, () => null);
   for (const isRetrying of [undefined, false, true]) {
     const tree = Component({ message: "读取失败", onRetry: () => {}, isRetrying });
@@ -587,9 +584,7 @@ test("四类列表面板将各自读取状态传入公共错误组件", async ()
 
 test("推送面板在空列表重试时仍显示公共错误态，首次无错误加载才显示骨架", async () => {
   const source = await readFile(new URL("../../src/components/AdminTelegramPush.tsx", import.meta.url), "utf8");
-  const program = ts.transpileModule(extractFunctions(source, ["AdminTelegramPushPanel"], "AdminTelegramPush.tsx"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React }
-  }).outputText;
+  const program = transpileTypeScript(extractFunctions(source, ["AdminTelegramPushPanel"], "AdminTelegramPush.tsx"), { fileName: "fragment.tsx", jsx: "classic" });
   const ErrorView = ({ message }) => React.createElement("section", { role: "alert" }, message);
   const Skeleton = ({ children }) => React.createElement("section", { "data-skeleton": true }, children);
   const Panel = new Function("React", "AdminInitialLoadError", "SkeletonVisibility", "AdminResourceCardSkeletonGrid",
@@ -617,9 +612,7 @@ test("推送面板在空列表重试时仍显示公共错误态，首次无错�
 function createCategoryIconRuntime() {
   const names = ["refreshAdminCategories", "editCategoryIcon", "submitCategoryIcon"];
   const functions = extractFunctions(adminSource, names);
-  const program = ts.transpileModule(functions, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-  }).outputText;
+  const program = transpileTypeScript(functions);
   const scope = {
     token: "本地测试凭据",
     editingCategoryIcon: { scope: "tools", category: "开发" },
@@ -691,7 +684,7 @@ test("分类迁移进行期间不能打开图标编辑器", async () => {
 
 test("凭据更换清除图标保存状态并忽略旧保存响应", async () => {
   const { scope, actions } = createCategoryIconRuntime();
-  const tree = ts.createSourceFile("AdminApp.tsx", adminSource, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const tree = parseTypeScript("AdminApp.tsx", adminSource);
   let callback;
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(tree) === "useEffect" &&
@@ -700,7 +693,7 @@ test("凭据更换清除图标保存状态并忽略旧保存响应", async () =>
         node.arguments[0]?.getText(tree).includes("return () =>")) {
       callback = node.arguments[0].getText(tree);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(tree);
   assert.ok(callback);

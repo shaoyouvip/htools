@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   ArrowUpRight,
   AtSign,
   BadgeCheck,
@@ -7,13 +8,8 @@ import {
   Clock3,
   Coffee,
   FileText,
-  Facebook,
-  Github,
   House,
-  Instagram,
-  LayoutDashboard,
   Link2,
-  Linkedin,
   LogIn,
   Mail,
   Menu,
@@ -25,18 +21,16 @@ import {
   Send,
   Sparkles,
   Star,
-  Twitter,
   UserRound,
   Wrench,
-  X,
-  Youtube
+  X
 } from "lucide-react";
+import { Facebook, Github, Instagram, Linkedin, Twitter, Youtube } from "./components/BrandIcons";
 import {
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
-  TouchEvent as ReactTouchEvent,
   ReactNode,
   Suspense,
   createContext,
@@ -58,7 +52,6 @@ import {
   createToolPreviewSource,
   getCategoryLabel,
   getToolInitials,
-  isValidHttpUrl,
   normalizeHttpUrlInput,
   parseArticleTagsInput,
   usesGitHubOpenGraphPreview
@@ -146,11 +139,12 @@ import {
   isAllCategoryValue,
   isFeaturedCategoryValue,
   normalizeAdminCategoryValue,
-  normalizeUrlForImport,
   sortCategoriesBySettings,
   type ThemeMode,
   type ToastInput
 } from "./admin-helpers";
+import { toolPath } from "../shared/tool-detail";
+import ToolDetailContent from "./components/ToolDetailContent";
 import SubmitPageContent from "./SubmitPage";
 import { ToastContext } from "./toast-context";
 
@@ -314,6 +308,19 @@ function LoadingSkeleton({ children }: { children: ReactNode }) {
   return <SkeletonVisibility visible={showSkeleton}>{children}</SkeletonVisibility>;
 }
 
+function toolCategoryFromLocation() {
+  if (window.location.pathname.replace(/\/+$/, "") !== "/tools") return "All";
+  const category = new URLSearchParams(window.location.search).get("category") ?? "";
+  return normalizeAdminCategoryValue(category.trim().slice(0, 48)) || "All";
+}
+
+function writeToolCategoryToLocation(category: string, replace = false) {
+  const url = new URL(window.location.href);
+  if (isAllCategoryValue(category)) url.searchParams.delete("category");
+  else url.searchParams.set("category", category);
+  if (url.href !== window.location.href) window.history[replace ? "replaceState" : "pushState"](window.history.state, "", url);
+}
+
 export function App() {
   const cachedSiteSettings = readCachedSiteSettings();
   const [tools, setTools] = useState<Tool[]>([]);
@@ -339,7 +346,7 @@ export function App() {
   const [articleLoadError, setArticleLoadError] = useState("");
   const [toolRetryCount, setToolRetryCount] = useState(0);
   const [articleRetryCount, setArticleRetryCount] = useState(0);
-  const [activeCategory, setActiveCategory] = useState("All");
+  const [activeCategory, setActiveCategory] = useState(toolCategoryFromLocation);
   const [activeArticleCategory, setActiveArticleCategory] = useState("All");
   const [proxySettings, setProxySettings] = useState<ProxySettings>(
     DEFAULT_PROXY_SETTINGS
@@ -384,8 +391,8 @@ export function App() {
   const routeSearchParams = new URLSearchParams(window.location.search);
   const isAdminRoute =
     normalizedPathname === "/admin" || normalizedPathname.startsWith("/admin/");
-  const isCategoryRoute =
-    normalizedPathname === "/tools" || normalizedPathname.startsWith("/tools/");
+  const isToolDetailRoute = normalizedPathname.startsWith("/tools/");
+  const isCategoryRoute = normalizedPathname === "/tools";
   const isSubmitRoute = normalizedPathname === "/submit";
   const isArticlesRoute =
     normalizedPathname === "/articles" || normalizedPathname.startsWith("/articles/");
@@ -398,6 +405,7 @@ export function App() {
   const isTermsRoute = normalizedPathname === "/terms";
   const isHomeRoute =
     !isAdminRoute &&
+    !isToolDetailRoute &&
     !isCategoryRoute &&
     !isSubmitRoute &&
     !isArticlesRoute &&
@@ -754,8 +762,7 @@ export function App() {
     setActiveArticleCategory(normalized);
   }
 
-  function handlePublicToolCategoryChange(category: string) {
-    const normalized = normalizeAdminCategoryValue(category);
+  const applyPublicToolCategory = useCallback((normalized: string) => {
     if (normalized === activeCategory) return;
 
     publicToolsRequestIdRef.current += 1;
@@ -765,7 +772,20 @@ export function App() {
     setToolPage(1);
     setToolLoadError("");
     setActiveCategory(normalized);
+  }, [activeCategory]);
+
+  function handlePublicToolCategoryChange(category: string) {
+    const normalized = normalizeAdminCategoryValue(category);
+    writeToolCategoryToLocation(normalized);
+    applyPublicToolCategory(normalized);
   }
+
+  useEffect(() => {
+    if (!isCategoryRoute) return;
+    const onPop = () => applyPublicToolCategory(toolCategoryFromLocation());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [isCategoryRoute, applyPublicToolCategory]);
 
   async function changePublicToolPage(targetPage: number) {
     if (targetPage < 1 || targetPage === toolPage || publicToolsLoadingMoreRef.current) {
@@ -893,7 +913,7 @@ export function App() {
   }, [locale, localeOption.htmlLang]);
 
   useEffect(() => {
-    if (isArticleDetailRoute && !isPreviewRoute) {
+    if (isToolDetailRoute || (isArticleDetailRoute && !isPreviewRoute)) {
       return;
     }
 
@@ -902,10 +922,10 @@ export function App() {
         ? NO_INDEX_ROBOTS
         : INDEX_ROBOTS
     );
-  }, [isAdminRoute, isArticleDetailRoute, isPreviewRoute, isUnknownPublicRoute]);
+  }, [isAdminRoute, isToolDetailRoute, isArticleDetailRoute, isPreviewRoute, isUnknownPublicRoute]);
 
   useEffect(() => {
-    if (isAdminRoute || isArticleDetailRoute) {
+    if (isAdminRoute || isArticleDetailRoute || isToolDetailRoute) {
       return;
     }
 
@@ -964,6 +984,7 @@ export function App() {
     isAdminRoute,
     isArticleDetailRoute,
     isArticlesRoute,
+    isToolDetailRoute,
     isCategoryRoute,
     isHomeRoute,
     isPrivacyRoute,
@@ -992,10 +1013,11 @@ export function App() {
   }, [hasFeaturedTools, publicCategorySettings.tools, t, toolCategoryCounts]);
 
   useEffect(() => {
-    if (toolCategoryCounts !== null && !hasFeaturedTools && isFeaturedCategoryValue(activeCategory)) {
-      setActiveCategory("All");
+    if (isCategoryRoute && toolCategoryCounts !== null && !hasFeaturedTools && isFeaturedCategoryValue(activeCategory)) {
+      writeToolCategoryToLocation("All", true);
+      applyPublicToolCategory("All");
     }
-  }, [activeCategory, hasFeaturedTools, toolCategoryCounts]);
+  }, [isCategoryRoute, activeCategory, hasFeaturedTools, toolCategoryCounts, applyPublicToolCategory]);
 
   const totalPublicToolCount = toolCategoryCounts === null ? null : Object.values(toolCategoryCounts).reduce(
     (sum, count) => sum + Number(count ?? 0),
@@ -1005,7 +1027,7 @@ export function App() {
     ? featuredToolTotal
     : isAllCategoryValue(activeCategory)
       ? totalPublicToolCount
-      : Number(toolCategoryCounts[normalizeAdminCategoryValue(activeCategory)] ?? 0);
+      : Object.hasOwn(toolCategoryCounts, activeCategory) ? Number(toolCategoryCounts[activeCategory]) : 0;
   const articleCategories = useMemo(() => {
     const names = sortCategoriesBySettings(
       Object.keys(articleCategoryCounts).filter(
@@ -1187,6 +1209,12 @@ export function App() {
       t={t}
       themeMode={themeMode}
     />
+  ) : isToolDetailRoute ? (
+    <div className="home-shell">
+      <HomeHeader activePage="category" locale={locale} onLocaleChange={setLocale} onThemeChange={setThemeMode} t={t} themeMode={themeMode} />
+      <ToolDetailContent locale={locale} t={t} />
+      <HomeFooter t={t} />
+    </div>
   ) : isCategoryRoute ? (
     <CategoryPage
       activeCategory={activeCategory}
@@ -1779,6 +1807,34 @@ function ArticlesPage({
   );
 }
 
+function readInitialArticleDetail(
+  slug: string,
+  disabled: boolean
+): { article: Article | null; status: number } | null {
+  if (disabled || typeof document === "undefined") return null;
+  try {
+    const raw = document.getElementById("article-detail-data")?.textContent;
+    if (!raw) return null;
+    const data = JSON.parse(raw) as { article?: unknown; status?: unknown; slug?: unknown };
+    if (!data || typeof data !== "object" || data.slug !== slug) return null;
+    if (data.status === 404) return { article: null, status: 404 };
+    if (
+      data.status === 200 &&
+      data.article &&
+      typeof data.article === "object" &&
+      !Array.isArray(data.article) &&
+      typeof (data.article as Article).id === "string" &&
+      typeof (data.article as Article).slug === "string" &&
+      typeof (data.article as Article).content === "string"
+    ) {
+      return { article: data.article as Article, status: 200 };
+    }
+  } catch {
+    /* 损坏的页面数据回退到接口加载。 */
+  }
+  return null;
+}
+
 function ArticleDetailPage({
   articleSlug,
   locale,
@@ -1798,27 +1854,42 @@ function ArticleDetailPage({
   t: Messages;
   themeMode: ThemeMode;
 }) {
-  const [article, setArticle] = useState<Article | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const articleSearchParams = new URLSearchParams(window.location.search);
+  const isPreview = articleSearchParams.get("preview") === "1";
+  const previewContentItemId = articleSearchParams.get("contentItem") ?? "";
+  const isPreviewDocument =
+    articleSearchParams.has("preview") || articleSearchParams.has("contentItem");
+  const [initialDetail] = useState(() =>
+    readInitialArticleDetail(articleSlug, isPreviewDocument)
+  );
+  const [article, setArticle] = useState<Article | null>(
+    () => initialDetail?.article ?? null
+  );
+  const [isLoading, setIsLoading] = useState(() => initialDetail === null);
+  const [error, setError] = useState<unknown>(() => {
+    if (initialDetail?.status === 404) {
+      return Object.assign(new Error("Article not found."), { status: 404 });
+    }
+    return null;
+  });
   const [retryCount, setRetryCount] = useState(0);
   const requestPendingRef = useRef(false);
+  const consumedInitialRef = useRef(initialDetail !== null);
   const articleText = getArticleText(locale);
   const notFound = error instanceof Error && "status" in error && error.status === 404;
   const loadErrorMessage = error ? getLocalizedErrorMessage(error, t) : "";
   const siteSettings = useSiteSettings();
   const proxySettings = useProxySettings();
   const showSkeleton = useLoadingSkeleton(isLoading);
-  const articleSearchParams = new URLSearchParams(window.location.search);
-  const isPreview = articleSearchParams.get("preview") === "1";
-  const previewContentItemId = articleSearchParams.get("contentItem") ?? "";
-  const isPreviewDocument =
-    articleSearchParams.has("preview") || articleSearchParams.has("contentItem");
   const articleDisplayTitle = article ? getArticleDisplayTitle(article) : "";
   const articleDisplaySummary = article
     ? cleanArticleDisplayText(article.summary)
     : "";
   useEffect(() => {
+    if (consumedInitialRef.current && retryCount === 0 && !isPreviewDocument) {
+      consumedInitialRef.current = false;
+      return;
+    }
     let active = true;
     const controller = new AbortController();
 
@@ -2285,6 +2356,38 @@ function LegalPage({
 }
 
 
+type SearchDestination = { href: string; Icon: typeof Wrench; label: string; description: string };
+type SearchGroup = { id: string; title: string; items: SearchDestination[]; empty?: string };
+
+function toolSearchDestination(tool: Tool): SearchDestination {
+  return { href: toolPath(tool.id), Icon: Wrench, label: tool.name, description: tool.description };
+}
+
+function articleSearchDestination(article: ArticleSummary): SearchDestination {
+  return { href: createArticleHref(article.slug), Icon: FileText, label: getArticleDisplayTitle(article), description: cleanArticleDisplayText(article.summary) };
+}
+
+function getRecentSearchDestinations(candidates: SearchDestination[]) {
+  // 仅使用浏览器已有的本站历史和能识别的公开路径，不保存访问记录或查询参数。
+  const nav = window.navigation;
+  const urls = nav?.currentEntry ? nav.entries().slice(0, Math.max(0, nav.currentEntry.index)).reverse().map(entry => entry.url) : [];
+  if (!urls.length) urls.push(document.referrer);
+  const known = new Map(candidates.map(item => [item.href, item]));
+  known.delete(window.location.pathname.replace(/\/+$/, "") || "/");
+  const recent: SearchDestination[] = [];
+  for (const href of urls) {
+    if (!href) continue;
+    const url = new URL(href);
+    if (url.origin !== window.location.origin) continue;
+    const item = known.get(url.pathname.replace(/\/+$/, "") || "/");
+    if (!item) continue;
+    recent.push(item);
+    known.delete(item.href);
+    if (recent.length === 5) break;
+  }
+  return recent;
+}
+
 function HomeHeader({
   activePage,
   locale,
@@ -2328,6 +2431,7 @@ function HomeHeader({
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isMobileNavClosing, setIsMobileNavClosing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedSearchKey, setSelectedSearchKey] = useState<string | null>(null);
   const [remoteArticleSearch, setRemoteArticleSearch] = useState<{
     query: string;
     articles: ArticleSummary[];
@@ -2340,7 +2444,8 @@ function HomeHeader({
   } | null>(null);
   const [isRemoteToolSearchLoading, setIsRemoteToolSearchLoading] =
     useState(false);
-  const searchShortcutLabel = "⌘ K";
+  const usesCommandKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod|iOS/i.test(navigator.platform || navigator.userAgent);
+  const searchShortcutLabel = usesCommandKey ? "⌘ K" : "Ctrl K";
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const searchPanelRef = useRef<HTMLDivElement>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -2351,7 +2456,6 @@ function HomeHeader({
   const articleSearchRequestIdRef = useRef(0);
   const toolSearchRequestIdRef = useRef(0);
   const siteSettings = useSiteSettings();
-  const proxySettings = useProxySettings();
   const siteName = getSiteDisplayName(siteSettings);
   const isMobileNavVisible = isMobileNavOpen || isMobileNavClosing;
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
@@ -2620,6 +2724,7 @@ function HomeHeader({
   function openSearch() {
     setOpenMenu(null);
     closeMobileNavImmediately();
+    setSelectedSearchKey(null);
     setSearchQuery("");
     setIsSearchOpen(true);
   }
@@ -2630,31 +2735,19 @@ function HomeHeader({
   }
 
   function handleSearchInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Enter") {
-      return;
-    }
-
-    if (normalizedSearchQuery && searchResults[0]) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    const target = searchPanelRef.current?.querySelector<HTMLAnchorElement>(".global-search-result.is-active");
+    if (target) {
       event.preventDefault();
-      window.open(
-        proxifyUrl(searchResults[0].url, proxySettings),
-        "_blank",
-        "noopener,noreferrer"
-      );
-      closeSearch();
-      return;
+      target.click();
     }
+  }
 
-    if (normalizedSearchQuery && articleSearchResults[0]) {
-      event.preventDefault();
-      window.location.href = createArticleHref(articleSearchResults[0].slug);
-      return;
-    }
-
-    if (visibleCommandActions[0]) {
-      event.preventDefault();
-      window.location.href = visibleCommandActions[0].href;
-    }
+  function pointAtSearchResult(event: ReactPointerEvent<HTMLAnchorElement>, key: string) {
+    if (event.pointerType === "touch" || event.buttons !== 0 || selectedSearchKey === key) return;
+    // 只有焦点本来就在结果列表内时才随鼠标移动，不能从输入框抢走光标。
+    if (document.activeElement?.matches(".global-search-result")) event.currentTarget.focus({ preventScroll: true });
+    setSelectedSearchKey(key);
   }
 
   function closeOnBackdropMouseDown(
@@ -2716,32 +2809,7 @@ function HomeHeader({
     { href: "/", Icon: House, label: t.actions.home, page: "home" },
     ...publicNavLinks
   ];
-  const searchCommandText =
-    locale === "zh"
-      ? {
-          actionsTitle: "常用操作",
-          resultsTitle: "工具结果",
-          articleResultsTitle: "文章结果",
-          noResultsTitle: "没有找到结果",
-          noResultsDescription: "换个关键词，或者直接打开常用入口。",
-          browseTools: "浏览全部工具和分类",
-          readArticles: "阅读文章与资源整理",
-          submitTool: "推荐一个新的开源项目",
-          about: "了解本站和项目背景",
-          admin: "进入后台管理"
-        }
-      : {
-          actionsTitle: "Quick actions",
-          resultsTitle: "Tool results",
-          articleResultsTitle: "Article results",
-          noResultsTitle: "No results",
-          noResultsDescription: "Try another keyword or open a common destination.",
-          browseTools: "Browse all tools and categories",
-          readArticles: "Read articles and resource notes",
-          submitTool: "Recommend a new open-source project",
-          about: "Learn about this site and project",
-          admin: "Open the admin console"
-        };
+  const searchCommandText = t.search;
   const commandActions = [
     {
       href: "/tools",
@@ -2769,7 +2837,7 @@ function HomeHeader({
     },
     {
       href: "/admin",
-      Icon: LayoutDashboard,
+      Icon: LogIn,
       label: t.nav.admin,
       description: searchCommandText.admin
     }
@@ -2783,11 +2851,50 @@ function HomeHeader({
         )
       : commandActions
   ).slice(0, 5);
+  const commandActionsByHref = new Map(commandActions.map(action => [action.href, action]));
+  const recent = isSearchOverlayOpen && !normalizedSearchQuery ? getRecentSearchDestinations([
+    ...mobileNavLinks.map(({ href, Icon, label }) =>
+      commandActionsByHref.get(href) ?? { href, Icon, label, description: "" }),
+    ...searchTools.map(toolSearchDestination), ...searchArticles.map(articleSearchDestination)
+  ]) : [];
+  const searchGroups: SearchGroup[] = normalizedSearchQuery ? [
+    { id: "tools", title: searchCommandText.resultsTitle, items: searchResults.map(toolSearchDestination) },
+    { id: "articles", title: searchCommandText.articleResultsTitle, items: articleSearchResults.map(articleSearchDestination) },
+    { id: "actions", title: searchCommandText.actionsTitle, items: visibleCommandActions }
+  ] : [
+    { id: "suggestions", title: searchCommandText.suggestions, items: commandActions }
+  ];
+  const seenSearchHrefs = new Set(recent.map(item => item.href));
+  const deduplicatedSearchGroups = searchGroups.map(group => ({
+    ...group,
+    items: group.items.filter(item => {
+      if (seenSearchHrefs.has(item.href)) return false;
+      seenSearchHrefs.add(item.href);
+      return true;
+    })
+  }));
+  const hasSearchResults = searchGroups.some(group => group.items.length > 0);
+  const groups: SearchGroup[] = [
+    ...(recent.length > 0 || !normalizedSearchQuery ? [{
+      id: "recent",
+      title: searchCommandText.recent,
+      items: recent,
+      empty: searchCommandText.noRecent
+    }] : []),
+    ...deduplicatedSearchGroups
+  ];
+  const resultKeys = groups.flatMap(group => group.items.map(item => group.id + ":" + item.href));
+  const activeSearchKey = selectedSearchKey !== null && resultKeys.includes(selectedSearchKey)
+    ? selectedSearchKey
+    : normalizedSearchQuery
+      ? resultKeys.find(key => !key.startsWith("recent:")) ?? null
+      : resultKeys[0];
+  useEffect(() => {
+    if (selectedSearchKey !== null && selectedSearchKey !== activeSearchKey) setSelectedSearchKey(null);
+  }, [selectedSearchKey, activeSearchKey]);
   const shouldRenderSearchTrigger = canOpenGlobalSearch;
   const shouldRenderTopbarMenus = !isMobileNavVisible;
-  const searchTriggerClassName = `search-box topbar-search search-trigger${
-    showSearch ? "" : " mobile-only-search"
-  }`;
+  const searchTriggerClassName = "search-box topbar-search search-trigger" + (showSearch ? "" : " mobile-only-search");
   const mobileNavOverlay =
     typeof document !== "undefined" && isMobileNavVisible
       ? createPortal(
@@ -2930,11 +3037,13 @@ function HomeHeader({
               className={searchTriggerClassName}
               type="button"
               aria-label={t.search.trigger}
+              aria-haspopup="dialog"
+              aria-keyshortcuts={usesCommandKey ? "Meta+K" : "Control+K"}
               aria-expanded={isSearchOpen}
               onClick={openSearch}
             >
               <Search size={19} />
-              <span className="search-trigger-label">{t.search.placeholder}</span>
+              <span className="search-trigger-label">{t.search.quick}</span>
               <kbd className="search-trigger-shortcut">{searchShortcutLabel}</kbd>
             </button>
           ) : null}
@@ -2951,9 +3060,8 @@ function HomeHeader({
             themeControlClassName="theme-control"
             themeMode={themeMode}
           />
-          <a className="login-button" href="/admin">
-            <UserRound className="login-icon" size={21} />
-            <span className="login-label">{t.actions.login}</span>
+          <a className="login-button" href="/admin" aria-label={t.actions.login} title={t.actions.login}>
+            <UserRound className="login-icon" size={18} aria-hidden="true" />
           </a>
         </div>
       </header>
@@ -2965,7 +3073,7 @@ function HomeHeader({
           className="global-search-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label={t.search.placeholder}
+          aria-label={t.search.trigger}
           onMouseDown={(event) => closeOnBackdropMouseDown(event, closeSearch)}
         >
           <div
@@ -2975,126 +3083,58 @@ function HomeHeader({
             onKeyDown={searchOverlayFocus.handleKeyDown}
           >
             <div className="global-search-input-row">
-              <Search size={22} />
+              <Search size={16} aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (value.trim().toLowerCase() !== normalizedSearchQuery) setSelectedSearchKey(null);
+                  setSearchQuery(value);
+                }}
                 onKeyDown={handleSearchInputKeyDown}
                 placeholder={t.search.placeholder}
+                aria-label={t.search.trigger}
                 type="text"
               />
-              <kbd className="global-search-shortcut">{searchShortcutLabel}</kbd>
               <button
                 className="global-search-close"
                 type="button"
                 aria-label={t.actions.close}
+                aria-keyshortcuts="Escape"
                 onClick={closeSearch}
               >
-                <X size={22} />
+                <kbd>Esc</kbd>
               </button>
             </div>
 
-            <div className="global-search-body">
-              {visibleCommandActions.length > 0 ? (
-                <section className="global-search-section">
-                  <div className="global-search-section-title">
-                    {searchCommandText.actionsTitle}
-                  </div>
-                  <div className="global-search-results">
-                    {visibleCommandActions.map((action) => {
-                      const Icon = action.Icon;
-
-                      return (
-                        <a
-                          className="global-search-result is-command"
-                          href={action.href}
-                          key={action.href}
-                          onClick={closeSearch}
-                        >
-                          <Icon className="global-search-result-icon" size={20} />
-                          <div className="global-search-result-copy">
-                            <strong>{action.label}</strong>
-                            <span>{action.description}</span>
-                          </div>
-                          <ArrowUpRight size={18} />
-                        </a>
-                      );
-                    })}
-                  </div>
-                </section>
-              ) : null}
-
-              {normalizedSearchQuery && searchResults.length > 0 ? (
-                <section className="global-search-section">
-                  <div className="global-search-section-title">
-                    {searchCommandText.resultsTitle}
-                  </div>
-                  <div className="global-search-results">
-                    {searchResults.map((tool) => (
+            <div className="global-search-body" aria-busy={!!normalizedSearchQuery && (isRemoteToolSearchLoading || isRemoteArticleSearchLoading)}>
+              {groups.map(group => (group.items.length > 0 || group.empty) && (
+                <section className="global-search-section" key={group.id}>
+                  <h2 className="global-search-section-title">{group.title}</h2>
+                  {group.items.length ? group.items.map(item => {
+                    const key = group.id + ":" + item.href;
+                    return (
                       <a
-                        className="global-search-result"
-                        href={proxifyUrl(tool.url, proxySettings)}
-                        key={tool.id}
-                        target="_blank"
-                        rel="noreferrer"
+                        className={key === activeSearchKey ? "global-search-result is-active" : "global-search-result"}
+                        href={item.href}
+                        key={key}
+                        onPointerMove={event => pointAtSearchResult(event, key)}
+                        onFocus={() => setSelectedSearchKey(key)}
                         onClick={closeSearch}
                       >
-                        <Wrench className="global-search-result-icon" size={20} />
-                        <div className="global-search-result-copy">
-                          <strong>{tool.name}</strong>
-                          <span>{tool.description}</span>
-                          <div className="global-search-tags">
-                            <CompactTagRow
-                              fallbackCategory={tool.category}
-                              tags={tool.tags}
-                            />
-                          </div>
-                        </div>
-                        <ArrowUpRight size={18} />
+                        <item.Icon className="global-search-result-icon" size={15} aria-hidden="true" />
+                        <span className="global-search-result-copy">
+                          <strong>{item.label}</strong>
+                          {item.description && <small>{item.description}</small>}
+                        </span>
+                        <ArrowRight className="global-search-result-arrow" size={15} aria-hidden="true" />
                       </a>
-                    ))}
-                  </div>
+                    );
+                  }) : <p className="global-search-no-recent">{group.empty}</p>}
                 </section>
-              ) : null}
-
-              {normalizedSearchQuery && articleSearchResults.length > 0 ? (
-                <section className="global-search-section">
-                  <div className="global-search-section-title">
-                    {searchCommandText.articleResultsTitle}
-                  </div>
-                  <div className="global-search-results">
-                    {articleSearchResults.map((article) => (
-                      <a
-                        className="global-search-result"
-                        href={createArticleHref(article.slug)}
-                        key={article.id}
-                        onClick={closeSearch}
-                      >
-                        <FileText className="global-search-result-icon" size={20} />
-                        <div className="global-search-result-copy">
-                          <strong>{getArticleDisplayTitle(article)}</strong>
-                          <span>{cleanArticleDisplayText(article.summary)}</span>
-                          <div className="global-search-tags">
-                            <CompactTagRow
-                              fallbackCategory={article.category}
-                              tags={article.tags}
-                            />
-                          </div>
-                        </div>
-                        <ArrowUpRight size={18} />
-                      </a>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-
-              {normalizedSearchQuery &&
-              !isRemoteToolSearchLoading &&
-              !isRemoteArticleSearchLoading &&
-              searchResults.length === 0 &&
-              articleSearchResults.length === 0 &&
-              visibleCommandActions.length === 0 ? (
+              ))}
+              {normalizedSearchQuery && !isRemoteToolSearchLoading && !isRemoteArticleSearchLoading && !hasSearchResults ? (
                 <div className="global-search-empty">
                   <h2>{searchCommandText.noResultsTitle}</h2>
                   <p>{searchCommandText.noResultsDescription}</p>
@@ -3115,22 +3155,6 @@ function SectionTitle({ icon, title }: { icon: ReactNode; title: string }) {
       {title}
     </h2>
   );
-}
-
-function getToolDemoHref(tool: Tool) {
-  const demoUrl = normalizeHttpUrlInput(tool.demoUrl);
-
-  if (!demoUrl || !isValidHttpUrl(demoUrl)) {
-    return "";
-  }
-
-  const officialUrl = normalizeHttpUrlInput(tool.url);
-
-  if (officialUrl && normalizeUrlForImport(demoUrl) === normalizeUrlForImport(officialUrl)) {
-    return "";
-  }
-
-  return demoUrl;
 }
 
 function ToolCardSkeleton({ home = false }: { home?: boolean }) {
@@ -3165,208 +3189,15 @@ function ToolCardSkeleton({ home = false }: { home?: boolean }) {
   );
 }
 
-function ToolPreviewActions({
-  demoHref,
-  isGitHubPreview,
-  priority,
-  proxySettings,
-  t,
-  tool
-}: {
-  demoHref: string;
-  isGitHubPreview: boolean;
-  priority?: boolean;
-  proxySettings: ProxySettings;
-  t: Messages;
-  tool: Tool;
+function ToolPreviewActions({ isGitHubPreview, priority, proxySettings, t, tool }: {
+  isGitHubPreview: boolean; priority?: boolean; proxySettings: ProxySettings; t: Messages; tool: Tool;
 }) {
-  const hasDemo = Boolean(demoHref);
-  const projectHref = proxifyUrl(tool.url, proxySettings);
-  const proxiedDemoHref = proxifyUrl(demoHref, proxySettings);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const lastPointerTypeRef = useRef("");
-  const suppressNextClickRef = useRef(false);
-  const [isTouchSplitActive, setIsTouchSplitActive] = useState(false);
-  const [isInteractionDismissed, setIsInteractionDismissed] = useState(false);
-
-  function blurPreviewFocus() {
-    const root = rootRef.current;
-    const activeElement = document.activeElement;
-
-    if (root && activeElement instanceof HTMLElement && root.contains(activeElement)) {
-      activeElement.blur();
-    }
-  }
-
-  useEffect(() => {
-    if (!isTouchSplitActive) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      const root = rootRef.current;
-
-      if (root && !root.contains(event.target as Node)) {
-        setIsTouchSplitActive(false);
-        setIsInteractionDismissed(false);
-        blurPreviewFocus();
-      }
-    }
-
-    window.addEventListener("pointerdown", handlePointerDown, true);
-
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown, true);
-    };
-  }, [isTouchSplitActive]);
-
-  useEffect(() => {
-    setIsTouchSplitActive(false);
-    setIsInteractionDismissed(false);
-  }, [demoHref, tool.url]);
-
-  function handlePreviewPointerDown(event: ReactPointerEvent<HTMLAnchorElement>) {
-    lastPointerTypeRef.current = event.pointerType;
-  }
-
-  function openPreviewAction(anchor: HTMLAnchorElement) {
-    window.open(anchor.href, "_blank", "noopener,noreferrer");
-  }
-
-  function handlePreviewActionTouchEnd(event: ReactTouchEvent<HTMLAnchorElement>) {
-    if (!hasDemo) {
-      return;
-    }
-
-    if (!isTouchSplitActive) {
-      event.preventDefault();
-      suppressNextClickRef.current = true;
-      setIsTouchSplitActive(true);
-      setIsInteractionDismissed(false);
-      event.currentTarget.blur();
-      lastPointerTypeRef.current = "";
-      return;
-    }
-
-    event.preventDefault();
-    suppressNextClickRef.current = true;
-    setIsTouchSplitActive(false);
-    setIsInteractionDismissed(true);
-    event.currentTarget.blur();
-    lastPointerTypeRef.current = "";
-    openPreviewAction(event.currentTarget);
-  }
-
-  function handlePreviewActionClick(event: ReactMouseEvent<HTMLAnchorElement>) {
-    if (suppressNextClickRef.current) {
-      event.preventDefault();
-      suppressNextClickRef.current = false;
-      return;
-    }
-
-    if (!hasDemo) {
-      setIsInteractionDismissed(true);
-      blurActivatedLink(event);
-      return;
-    }
-
-    if (event.detail === 0) {
-      setIsTouchSplitActive(false);
-      setIsInteractionDismissed(true);
-      blurActivatedLink(event);
-      return;
-    }
-
-    const pointerType = lastPointerTypeRef.current;
-    const isCoarsePointer =
-      pointerType === "" &&
-      typeof window !== "undefined" &&
-      window.matchMedia("(hover: none), (pointer: coarse)").matches;
-    const isTouchPointer =
-      pointerType === "touch" || pointerType === "pen" || isCoarsePointer;
-
-    if (isTouchPointer && !isTouchSplitActive) {
-      event.preventDefault();
-      setIsTouchSplitActive(true);
-      setIsInteractionDismissed(false);
-      event.currentTarget.blur();
-      lastPointerTypeRef.current = "";
-      return;
-    }
-
-    setIsTouchSplitActive(false);
-    setIsInteractionDismissed(true);
-    blurActivatedLink(event);
-    lastPointerTypeRef.current = "";
-  }
-
-  return (
-    <div
-      className={`tool-preview-shell ${hasDemo ? "has-demo" : ""} ${
-        isTouchSplitActive ? "is-touch-active" : ""
-      } ${isInteractionDismissed ? "is-action-dismissed" : ""}`}
-      ref={rootRef}
-      onFocus={() => setIsInteractionDismissed(false)}
-      onPointerLeave={() => {
-        setIsTouchSplitActive(false);
-        setIsInteractionDismissed(false);
-      }}
-    >
-      <div className={`tool-image-link ${isGitHubPreview ? "is-github-preview" : ""}`}>
-        <ToolPreviewImage priority={priority} proxySettings={proxySettings} tool={tool} t={t} />
-        <span
-          className={`tool-card-overlay ${hasDemo ? "is-split" : ""}`}
-          aria-hidden="true"
-        >
-          {hasDemo ? (
-            <>
-              <span className="tool-card-overlay-segment">
-                {t.actions.visit}
-                <ArrowUpRight size={20} />
-              </span>
-              <span className="tool-card-overlay-segment">
-                {t.actions.demo}
-                <ArrowUpRight size={20} />
-              </span>
-            </>
-          ) : (
-            <>
-              {t.actions.viewDetails}
-              <ArrowUpRight size={24} />
-            </>
-          )}
-        </span>
-      </div>
-      <div className={`tool-preview-action-grid ${hasDemo ? "has-demo" : ""}`}>
-        <a
-          className="tool-preview-action is-project"
-          href={projectHref}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`${t.actions.visit}: ${tool.name}`}
-          draggable={false}
-          onDragStart={preventCardDrag}
-          onPointerDown={handlePreviewPointerDown}
-          onTouchEnd={handlePreviewActionTouchEnd}
-          onClick={handlePreviewActionClick}
-        />
-        {hasDemo ? (
-          <a
-            className="tool-preview-action is-demo"
-            href={proxiedDemoHref}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`${t.form.demoUrl}: ${tool.name}`}
-            draggable={false}
-            onDragStart={preventCardDrag}
-            onPointerDown={handlePreviewPointerDown}
-            onTouchEnd={handlePreviewActionTouchEnd}
-            onClick={handlePreviewActionClick}
-          />
-        ) : null}
-      </div>
+  return <a className="tool-preview-shell tool-detail-entry" href={toolPath(tool.id)} aria-label={t.actions.viewDetails + ": " + tool.name}>
+    <div className={`tool-image-link ${isGitHubPreview ? "is-github-preview" : ""}`}>
+      <ToolPreviewImage priority={priority} proxySettings={proxySettings} tool={tool} t={t} />
+      <span className="tool-card-overlay" aria-hidden="true">{t.actions.viewDetails}<ArrowUpRight size={24} /></span>
     </div>
-  );
+  </a>;
 }
 
 function ToolPreviewImage({
@@ -3446,15 +3277,13 @@ function HomeToolCard({
   tool: Tool;
   t: Messages;
 }) {
-  const demoHref = getToolDemoHref(tool);
   const isGitHubPreview = usesGitHubOpenGraphPreview(tool);
-  const toolHref = proxifyUrl(tool.url, proxySettings);
+  const toolHref = toolPath(tool.id);
 
   return (
     <article className="tool-card home-tool-card">
       <div className="tool-card-media">
         <ToolPreviewActions
-          demoHref={demoHref}
           isGitHubPreview={isGitHubPreview}
           priority={priority}
           proxySettings={proxySettings}
@@ -3467,8 +3296,6 @@ function HomeToolCard({
           <a
             className="tool-title-link"
             href={toolHref}
-            target="_blank"
-            rel="noreferrer"
             draggable={false}
             onDragStart={preventCardDrag}
             onClick={blurActivatedLink}
@@ -3688,15 +3515,13 @@ function ToolCard({
   tool: Tool;
   t: Messages;
 }) {
-  const demoHref = getToolDemoHref(tool);
   const isGitHubPreview = usesGitHubOpenGraphPreview(tool);
-  const toolHref = proxifyUrl(tool.url, proxySettings);
+  const toolHref = toolPath(tool.id);
 
   return (
     <article className="tool-card">
       <div className="tool-card-media">
         <ToolPreviewActions
-          demoHref={demoHref}
           isGitHubPreview={isGitHubPreview}
           priority={priority}
           proxySettings={proxySettings}
@@ -3710,8 +3535,6 @@ function ToolCard({
             <a
               className="tool-title-link"
               href={toolHref}
-              target="_blank"
-              rel="noreferrer"
               draggable={false}
               onDragStart={preventCardDrag}
               onClick={blurActivatedLink}

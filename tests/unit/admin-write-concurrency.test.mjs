@@ -333,7 +333,7 @@ test("恢复相同源 ID 和时间的备份也会使恢复前的同步失效", a
   seedSource(sqlite, true);
   const sources = sqlite.prepare("SELECT * FROM content_sources").all();
   const items = sqlite.prepare("SELECT * FROM content_items").all();
-  const data = { tools: [], articles: [], contentSources: sources, contentItems: items, telegramMessages: [], settings: [] };
+  const data = { tools: [], articles: [], contentSources: sources, contentItems: items, telegramMessages: [], settings: [], toolAnalytics: [], toolAudience: [] };
   const pending = await startPausedSync(t, db);
   await backup.restoreBackupData(db, data);
   await rejectStaleSync(pending);

@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { getArticleDisplayTitle, getArticleText, stripLeadingArticleDuplicates } from "../article-helpers";
 import { formatAdminDate } from "../admin-helpers";
@@ -6,6 +6,9 @@ import { proxifyUrl } from "../proxy";
 import { CompactTagRow } from "../shared-ui";
 import type { Locale } from "../i18n";
 import type { Article, ProxySettings } from "../types";
+import MarkdownBodySkeleton from "./MarkdownBodySkeleton";
+
+export { default as ArticleBodySkeleton } from "./MarkdownBodySkeleton";
 
 const MarkdownContent = lazy(() => import("./MarkdownContent"));
 const ArticleSummary = lazy(() => import("./MarkdownContent").then((module) => ({
@@ -36,23 +39,30 @@ export default function ArticleDetailContent({
     displayTitle || article.title,
     article.coverImage
   );
+  const meta = article.category || displayDate ? (
+    <div className="article-detail-meta">
+      {article.category ? <span>{article.category}</span> : null}
+      {displayDate ? (
+        <span>{articleText.publishedOn(displayDate)}</span>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <article className="article-detail-card">
-      {backLink ? (
-        <a className="ghost-button article-back-link" href={backLink.href}>
-          <ChevronLeft size={16} />
-          {backLink.label}
-        </a>
+      {backLink || meta ? (
+        <div className="article-detail-toolbar">
+          {backLink ? (
+            <a className="ghost-button article-back-link" href={backLink.href}>
+              <ArrowLeft size={15} />
+              {backLink.label}
+            </a>
+          ) : null}
+          {meta}
+        </div>
       ) : null}
 
       <header className="article-detail-head">
-        <div className="article-detail-meta">
-          {article.category ? <span>{article.category}</span> : null}
-          {displayDate ? (
-            <span>{articleText.publishedOn(displayDate)}</span>
-          ) : null}
-        </div>
         <h1>{displayTitle}</h1>
         <Suspense fallback={null}>
           <ArticleSummary content={bodyContent} summary={article.summary} />
@@ -62,7 +72,7 @@ export default function ArticleDetailContent({
 
       <ArticleDetailCover proxySettings={proxySettings} src={article.coverImage} />
 
-      <Suspense fallback={<ArticleBodySkeleton />}>
+      <Suspense fallback={<MarkdownBodySkeleton />}>
         <MarkdownContent
           content={bodyContent}
           locale={locale}
@@ -72,7 +82,6 @@ export default function ArticleDetailContent({
     </article>
   );
 }
-
 export function ArticleDetailContentSkeleton({
   backLink
 }: {
@@ -81,11 +90,13 @@ export function ArticleDetailContentSkeleton({
   return (
     <section className="article-detail-card article-detail-loading">
       {backLink ? (
-        <a className="ghost-button article-back-link" href={backLink.href}>
-          <ChevronLeft size={16} />{backLink.label}
-        </a>
+        <div className="article-detail-toolbar">
+          <a className="ghost-button article-back-link" href={backLink.href}>
+            <ArrowLeft size={15} />{backLink.label}
+          </a>
+        </div>
       ) : null}
-      <ArticleBodySkeleton />
+      <MarkdownBodySkeleton />
     </section>
   );
 }
@@ -136,19 +147,5 @@ function ArticleDetailCover({
         onLoad={() => setLoaded(true)}
       />
     </figure>
-  );
-}
-
-export function ArticleBodySkeleton() {
-  return (
-    <div className="article-body-skeleton" aria-hidden="true">
-      {Array.from({ length: 3 }, (_, index) => (
-        <div className="article-body-skeleton-paragraph" key={index}>
-          <span className="skeleton-shimmer skeleton-line" />
-          <span className="skeleton-shimmer skeleton-line is-long" />
-          <span className={`skeleton-shimmer skeleton-line ${index === 1 ? "is-short" : "is-medium"}`} />
-        </div>
-      ))}
-    </div>
   );
 }

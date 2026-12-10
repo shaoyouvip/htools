@@ -333,9 +333,9 @@ test("the production schema initializes a real local D1 database idempotently", 
       "idx_content_items_source_latest_sort",
       "idx_content_sources_category",
       "idx_telegram_messages_resource",
-      "idx_tools_category_latest_sort",
-      "idx_tools_featured_latest_sort",
-      "idx_tools_latest_sort"
+      "idx_tools_category_created_sort",
+      "idx_tools_created_sort",
+      "idx_tools_featured_created_sort"
     ];
     assert.ok(requiredIndexes.every((index) => indexes.includes(index)));
     assert.ok(
@@ -376,7 +376,7 @@ test("the production schema initializes a real local D1 database idempotently", 
     assert.equal(toolColumns.get("github_license").notnull, 1);
     assert.equal(toolColumns.get("github_license").dflt_value, "''");
 
-    assert.deepEqual(checks[2].results, [{ value: "18" }]);
+    assert.deepEqual(checks[2].results, [{ value: "19" }]);
     assert.equal(checks[3].results[0].total, 1);
     assert.equal(checks[4].results[0].total, 1);
     assert.match(
@@ -572,35 +572,33 @@ test("the production schema initializes a real local D1 database idempotently", 
       "--command",
       `EXPLAIN QUERY PLAN
          SELECT id FROM tools
-         ORDER BY updated_at DESC, created_at DESC, id DESC
+        ORDER BY created_at DESC, id DESC
          LIMIT 17;
        EXPLAIN QUERY PLAN
          SELECT id FROM tools
          WHERE category = 'test'
-         ORDER BY updated_at DESC, created_at DESC, id DESC
+        ORDER BY created_at DESC, id DESC
          LIMIT 17;
        EXPLAIN QUERY PLAN
          SELECT id FROM tools
          WHERE featured = 1
-         ORDER BY updated_at DESC, created_at DESC, id DESC
+        ORDER BY created_at DESC, id DESC
          LIMIT 17;
        EXPLAIN QUERY PLAN
          SELECT id FROM tools
-         WHERE updated_at < '2026-01-03'
-            OR (updated_at = '2026-01-03' AND
-                (created_at < '2026-01-02' OR
-                 (created_at = '2026-01-02' AND id < 'tool-2')))
-         ORDER BY updated_at DESC, created_at DESC, id DESC
+        WHERE created_at < '2026-01-03'
+           OR (created_at = '2026-01-03' AND id < 'tool-2')
+        ORDER BY created_at DESC, id DESC
          LIMIT 17;
        EXPLAIN QUERY PLAN
          SELECT category, COUNT(*) FROM tools GROUP BY category`
     ]);
     const expectedToolPlanIndexes = [
-      "idx_tools_latest_sort",
-      "idx_tools_category_latest_sort",
-      "idx_tools_featured_latest_sort",
-      "idx_tools_latest_sort",
-      "idx_tools_category_latest_sort"
+      "idx_tools_created_sort",
+      "idx_tools_category_created_sort",
+      "idx_tools_featured_created_sort",
+      "idx_tools_created_sort",
+      "idx_tools_category_created_sort"
     ];
     expectedToolPlanIndexes.forEach((indexName, index) => {
       assert.ok(
@@ -803,7 +801,7 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
       ]
     );
     assert.equal(emptyChecks[0].results[0].total, 7);
-    assert.deepEqual(emptyChecks[1].results, [{ value: "18" }]);
+    assert.deepEqual(emptyChecks[1].results, [{ value: "19" }]);
     assert.ok(emptyChecks[2].results.some((column) => column.name === "last_pushed_media_enabled"));
 
     await runWrangler(root, configPath, legacyPersistPath, [
@@ -914,7 +912,7 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
     assert.deepEqual(legacyChecks[1].results, [
       { github_language: "", github_license: "" }
     ]);
-    assert.deepEqual(legacyChecks[2].results, [{ value: "18" }]);
+    assert.deepEqual(legacyChecks[2].results, [{ value: "19" }]);
     assert.deepEqual(legacyChecks[3].results, []);
     assert.deepEqual(JSON.parse(legacyChecks[4].results[0].value), {
       enabled: true,
@@ -1005,7 +1003,7 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
          AND name = 'telegram_push_locks'`
       ]
     );
-    assert.deepEqual(version14Checks[0].results, [{ value: "18" }]);
+    assert.deepEqual(version14Checks[0].results, [{ value: "19" }]);
     assert.match(version14Checks[1].results[0].sql, /'content'/);
     assert.deepEqual(version14Checks[2].results, [{
       id: "v14-record",
@@ -1089,7 +1087,7 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
          FROM telegram_messages WHERE id = 'v15-record'`
       ]
     );
-    assert.deepEqual(version15Checks[0].results, [{ value: "18" }]);
+    assert.deepEqual(version15Checks[0].results, [{ value: "19" }]);
     assert.deepEqual(version15Checks[1].results, [{ name: "telegram_push_locks" }]);
     assert.deepEqual(version15Checks[2].results, [{
       id: "v15-record",
@@ -1251,6 +1249,7 @@ test("public tool pages and search are independent while admin still loads all t
     const pages = await startPagesDev(assetsPath, persistPath);
     pagesProcess = pages.child;
     const origin = new URL(pages.response.url).origin;
+    const addedOrder = Array.from({ length: 21 }, (_, offset) => `tool-${String(offset + 1).padStart(2, "0")}`);
     const home = await fetch(`${origin}/api/tools?limit=8&counts=0`);
     const homeBody = await home.json();
     assert.equal(home.headers.get("X-HTools-Cache"), "MISS");
@@ -1268,6 +1267,7 @@ test("public tool pages and search are independent while admin still loads all t
     assert.equal(firstBody.total, 21);
     assert.equal(firstBody.hasMore, true);
     assert.ok(firstBody.nextCursor);
+    assert.deepEqual(firstBody.tools.map((tool) => tool.id), addedOrder.slice(0, 16));
     assert.deepEqual(firstBody.categoryCounts, {
       "Developer Tools": 10,
       Email: 11
@@ -1281,7 +1281,7 @@ test("public tool pages and search are independent while admin still loads all t
     assert.equal(second.headers.get("X-HTools-Cache"), "MISS");
     assert.equal(secondBody.tools.length, 5);
     assert.equal(secondBody.hasMore, false);
-    assert.equal(secondBody.tools.at(-1).id, "tool-21");
+    assert.deepEqual(secondBody.tools.map((tool) => tool.id), addedOrder.slice(16));
     assert.equal(
       new Set([...firstBody.tools, ...secondBody.tools].map((tool) => tool.id)).size,
       21
@@ -1291,6 +1291,15 @@ test("public tool pages and search are independent while admin still loads all t
     const featuredBody = await featured.json();
     assert.equal(featuredBody.tools.length, 4);
     assert.ok(featuredBody.tools.every((tool) => tool.featured === true));
+    assert.deepEqual(featuredBody.tools.map((tool) => tool.id), ["tool-05", "tool-10", "tool-15", "tool-20"]);
+
+    const developerCategory = await fetch(`${origin}/api/tools?category=Developer%20Tools&limit=50`);
+    const developerBody = await developerCategory.json();
+    assert.deepEqual(
+      developerBody.tools.map((tool) => tool.id),
+      ["tool-02", "tool-04", "tool-06", "tool-08", "tool-10",
+        "tool-12", "tool-14", "tool-16", "tool-18", "tool-20"]
+    );
 
     const search = await fetch(`${origin}/api/tools/search?q=Needle`);
     const searchBody = await search.json();
@@ -1309,6 +1318,43 @@ test("public tool pages and search are independent while admin still loads all t
     const adminBody = await admin.json();
     assert.equal(admin.status, 200);
     assert.equal(adminBody.tools.length, 21);
+    assert.deepEqual(adminBody.tools.map((tool) => tool.id), addedOrder);
+
+    const editedTool = adminBody.tools.find((tool) => tool.id === "tool-20");
+    assert.ok(editedTool);
+    const updateResponse = await fetch(`${origin}/api/admin/tools/tool-20`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${login.token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name: `${editedTool.name} edited`,
+        description: editedTool.description,
+        url: editedTool.url,
+        demoUrl: editedTool.demoUrl,
+        image: editedTool.image,
+        category: editedTool.category,
+        tags: editedTool.tags,
+        githubLanguage: editedTool.githubLanguage,
+        githubLicense: editedTool.githubLicense,
+        featured: editedTool.featured
+      })
+    });
+    assert.equal(updateResponse.status, 200);
+
+    const refreshed = await fetch(`${origin}/api/tools?limit=50&counts=0`);
+    const refreshedBody = await refreshed.json();
+    assert.equal(refreshed.headers.get("X-HTools-Cache"), "MISS");
+    assert.deepEqual(refreshedBody.tools.map((tool) => tool.id), addedOrder);
+
+    const refreshedCategory = await fetch(`${origin}/api/tools?category=Developer%20Tools&limit=50`);
+    const refreshedCategoryBody = await refreshedCategory.json();
+    assert.equal(refreshedCategoryBody.tools.at(-1).id, "tool-20");
+
+    const refreshedFeatured = await fetch(`${origin}/api/tools?featured=1&limit=50`);
+    const refreshedFeaturedBody = await refreshedFeatured.json();
+    assert.equal(refreshedFeaturedBody.tools.at(-1).id, "tool-20");
   } finally {
     if (pagesProcess) await stopPagesDev(pagesProcess);
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1530,6 +1576,170 @@ test("public API cache hits, revalidates, and invalidates after admin writes", {
   }
 });
 
+test("旧版 D1 升级后保留工具，详情可抓取，匿名访问、点击和备份闭环", { timeout: 180_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "htools-tool-insights-"));
+  const assets = join(root, "assets"), persist = join(root, "persist"), config = join(root, "wrangler.json");
+  let server;
+  try {
+    await mkdir(assets);
+    await writeFile(join(assets,"index.html"), '<html><head><title>HTools</title><meta name="robots"><meta name="description"></head><body><div id="root"></div></body></html>');
+    await writeFile(config, JSON.stringify({ name: "tool-insights-test", compatibility_date: "2026-06-30", d1_databases: [{ binding: "DB", database_name: "DB", database_id: "DB" }] }));
+    await runWrangler(root, config, persist, ["--file",schemaPath]);
+    await runWrangler(root, config, persist, ["--command", `DROP TABLE tool_analytics_seen; DROP TABLE tool_analytics_keys; DROP TABLE tool_analytics_visits; DROP TABLE tool_analytics_audience; DROP TABLE tool_analytics_daily;
+      DROP INDEX idx_tools_created_sort; DROP INDEX idx_tools_category_created_sort; DROP INDEX idx_tools_featured_created_sort;
+      CREATE INDEX idx_tools_latest_sort ON tools (updated_at DESC, created_at DESC, id DESC);
+      CREATE INDEX idx_tools_category_latest_sort ON tools (category, updated_at DESC, created_at DESC, id DESC);
+      CREATE INDEX idx_tools_featured_latest_sort ON tools (featured, updated_at DESC, created_at DESC, id DESC);
+      UPDATE app_settings SET value='18' WHERE key='database_schema_version';
+      INSERT INTO tools(id,name,description,url,demo_url,image,category,tags) VALUES ('qa','A & B','First <second>','https://github.com/example/tool','https://example.com/demo','','Dev','[]'),('second','Second','Other','https://example.org','','','Dev','[]');
+      UPDATE tools SET created_at='2025-12-31 15:59:59',updated_at='2025-12-31T16:00:00.000Z' WHERE id='qa';
+      INSERT INTO articles(id,slug,title,summary,content,cover_image,category,tags,published,published_at,created_at,updated_at) VALUES
+        ('art-pub','hello-seo','Hello & SEO','Summary & intro','First paragraph.\n\nSecond paragraph.','https://example.com/cover.png','Guide','["SEO","CF"]',1,'2025-12-31T16:00:00.000Z','2025-12-31T16:00:00.000Z','2025-12-31T16:00:00.000Z'),
+        ('art-draft','secret-draft','Draft Title','Draft summary','Draft body','','Guide','[]',0,NULL,'2025-12-31T16:00:00.000Z','2025-12-31T16:00:00.000Z');`]);
+    server = await startPagesDev(assets, persist);
+    const origin = new URL(server.response.url).origin, page = path => fetch(origin+path);
+    assert.equal((await page("/api/tools/missing/readme")).status,404);
+    assert.equal((await page("/api/tools/second/readme")).status,404,"普通网址不应进入 README 上游");
+    assert.equal((await page("/api/tools/qa/readme?repo=other")).status,400,"不能指定任意仓库或绕过缓存");
+    assert.equal((await page("/api/tools/missing/repo")).status,404);
+    assert.equal((await page("/api/tools/second/repo")).status,404,"普通网址不应进入仓库信息上游");
+    assert.equal((await page("/api/tools/qa/repo?repo=other")).status,400,"仓库信息接口不能指定任意仓库或绕过缓存");
+    const detail = await fetch(origin + "/tools/qa", { headers: { "Accept-Language": "en-US,en;q=0.9" } }), html = await detail.text();
+    assert.equal(detail.headers.get("X-Robots-Tag"), null);
+    assert.match(html, /<html[^>]*lang="zh-CN"/, "工具详情默认固定中文，不因爬虫 Accept-Language 漂移");
+    assert.ok(!html.includes("tool-release-skeleton-list"), "无脚本详情不应输出 Releases 假骨架");
+    assert.ok(!html.includes("tool-overview-loading-value"), "项目概述加载占位不再使用零碎灰条骨架");
+    assert.equal((html.match(/<dd>—<\/dd>/g)??[]).length,5,"无脚本详情应为五项仓库信息输出破折号占位");
+    assert.match(html,/class="tool-overview-loading visually-hidden"/);
+    assert.ok(html.includes("https://avatars.githubusercontent.com/example?s=96"));
+    assert.equal((html.match(/href="\/tools\?category=Dev"/g)??[]).length,4);assert.ok(!html.includes("https://github.com/example/tool#readme"));
+    assert.ok(html.includes('href="/tools/second"'), "同分类相关工具内链应出现在工具详情页");
+    assert.ok(html.includes('href="https://github.com/example/tool"'));
+    assert.ok(html.includes("2025-12-31 23:59") && html.includes("2026-01-01 00:00"), "无脚本详情也应展示北京时间线");
+    assert.equal(detail.status,200); assert.match(html, /<h1>A &amp; B<\/h1>/); assert.match(html,/First &lt;second&gt;/);
+    const jsonLdBlocks = [...html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map(match => JSON.parse(match[1]));
+    assert.equal(jsonLdBlocks[0]["@type"],"SoftwareApplication");
+    assert.equal(jsonLdBlocks[1]["@type"],"BreadcrumbList");
+    assert.equal(jsonLdBlocks[1].itemListElement.length,4);
+    assert.ok(html.includes(`rel="canonical" href="${origin}/tools/qa"`)); assert.match(html,/property="og:title"/); assert.match(html,/name="twitter:card" content="summary_large_image"/);
+    const head = await fetch(origin+"/tools/qa", {method:"HEAD"}); assert.equal(head.status,200); assert.equal(await head.text(),"");
+    const missing = await page("/tools/missing"); assert.equal(missing.status,404); assert.match(missing.headers.get("X-Robots-Tag"),/noindex/);
+    const articleRes = await fetch(origin + "/articles/hello-seo", { headers: { "Accept-Language": "en-US,en;q=0.9" } }), articleHtml = await articleRes.text();
+    assert.equal(articleRes.status, 200);
+    assert.equal(articleRes.headers.get("X-Robots-Tag"), null);
+    assert.match(articleHtml, /<html[^>]*lang="zh-CN"/, "文章详情默认固定中文");
+    assert.match(articleHtml, /id="root"[^>]*data-ssr-fallback="true"/);
+    assert.match(articleHtml, /<h1>Hello &amp; SEO<\/h1>/);
+    assert.match(articleHtml, /Summary &amp; intro/);
+    assert.match(articleHtml, /property="og:type" content="article"/);
+    assert.match(articleHtml, /name="twitter:card" content="summary_large_image"/);
+    assert.ok(articleHtml.includes(`rel="canonical" href="${origin}/articles/hello-seo"`));
+    const articleLd = [...articleHtml.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map(match => JSON.parse(match[1]));
+    assert.equal(articleLd[0]["@type"], "BlogPosting");
+    assert.equal(articleLd[1]["@type"], "BreadcrumbList");
+    assert.equal(articleLd[1].itemListElement.length, 3);
+    const articlePayload = JSON.parse(articleHtml.match(/<script type="application\/json" id="article-detail-data">([^<]*)<\/script>/)[1]);
+    assert.equal(articlePayload.status, 200);
+    assert.equal(articlePayload.article.slug, "hello-seo");
+    const articleHead = await fetch(origin + "/articles/hello-seo", { method: "HEAD" });
+    assert.equal(articleHead.status, 200);
+    assert.equal(await articleHead.text(), "");
+    const draftArticle = await page("/articles/secret-draft");
+    assert.equal(draftArticle.status, 404, "未发布草稿文章应返回真实 404");
+    assert.match(draftArticle.headers.get("X-Robots-Tag"), /noindex/);
+    const missingArticle = await page("/articles/no-such-article");
+    assert.equal(missingArticle.status, 404);
+    assert.match(missingArticle.headers.get("X-Robots-Tag"), /noindex/);
+    const previewArticle = await page("/articles/secret-draft?preview=1");
+    assert.equal(previewArticle.status, 200, "带 preview 参数的后台预览应交给 SPA 处理");
+    assert.match(previewArticle.headers.get("X-Robots-Tag"), /noindex/);
+    const sitemapXml = await (await page("/sitemap.xml")).text();
+    assert.match(sitemapXml, /\/tools\/qa<\/loc>\s*<lastmod>2025-12-31T16:00:00\.000Z<\/lastmod>/);
+    assert.match(sitemapXml, /\/<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z<\/lastmod>/);
+    assert.match(sitemapXml, /\/tools<\/loc>\s*<lastmod>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z<\/lastmod>/);
+    assert.match(sitemapXml, /\/articles<\/loc>\s*<lastmod>2025-12-31T16:00:00\.000Z<\/lastmod>/);
+    const robotsText = await (await page("/robots.txt")).text();
+    assert.match(robotsText, /Content-Signal: search=yes, ai-input=yes, ai-train=no/);
+    assert.match(robotsText, /User-agent: GPTBot\r?\nDisallow: \//);
+    const homeRes = await page("/");
+    assert.match(homeRes.headers.get("Link") ?? "", /<\/\.well-known\/api-catalog>; rel="api-catalog"/);
+    assert.match(homeRes.headers.get("Vary") ?? "", /Accept/i);
+    const catalogRes = await page("/.well-known/api-catalog");
+    assert.equal(catalogRes.status, 200);
+    assert.match(catalogRes.headers.get("Content-Type") ?? "", /application\/linkset\+json/);
+    assert.equal((await catalogRes.json()).linkset[0].anchor, `${origin}/api/`);
+    const openapiRes = await page("/openapi.json");
+    assert.equal(openapiRes.status, 200);
+    assert.match(openapiRes.headers.get("Content-Type") ?? "", /application\/openapi\+json/);
+    assert.equal((await openapiRes.json()).openapi, "3.1.0");
+    const docsRes = await page("/api-docs.md");
+    assert.equal(docsRes.status, 200);
+    assert.match(docsRes.headers.get("Content-Type") ?? "", /text\/markdown/);
+    const mdHeaders = { Accept: "text/markdown" };
+    for (const [mdPath, expected] of [
+      ["/", /# HTools[\s\S]*## Latest Tools[\s\S]*A & B/],
+      ["/tools", /# HTools · Tools[\s\S]*A & B/],
+      ["/tools/qa", /# A & B[\s\S]*## Related Tools[\s\S]*Second/],
+      ["/articles", /# HTools · Articles[\s\S]*Hello & SEO/],
+      ["/articles/hello-seo", /# Hello & SEO[\s\S]*First paragraph\./]
+    ]) {
+      const mdRes = await fetch(origin + mdPath, { headers: mdHeaders });
+      assert.equal(mdRes.status, 200, mdPath);
+      assert.match(mdRes.headers.get("Content-Type") ?? "", /text\/markdown/, mdPath);
+      assert.match(mdRes.headers.get("Vary") ?? "", /Accept/i, mdPath);
+      assert.match(mdRes.headers.get("Content-Signal") ?? "", /ai-train=no/, mdPath);
+      assert.match(await mdRes.text(), expected, mdPath);
+    }
+    const mdDraft = await fetch(origin + "/articles/secret-draft", { headers: mdHeaders });
+    assert.equal(mdDraft.status, 404);
+    assert.match(mdDraft.headers.get("Content-Type") ?? "", /text\/markdown/);
+    const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:"test-password"})});
+    const auth = {Authorization:`Bearer ${(await login.json()).token}`};
+    const report = async days => { const r=await fetch(origin+`/api/admin/analytics/tools?days=${days}`,{headers:auth}); assert.equal(r.status,200); return r.json(); };
+    assert.equal((await page("/api/admin/analytics/tools")).status,401);
+    assert.equal((await fetch(origin+"/api/admin/analytics/tools?days=8",{headers:auth})).status,400);
+    const a=crypto.randomUUID(), b=crypto.randomUUID(), c=crypto.randomUUID();
+    async function record(id,event,visit,extra={}) { return (await fetch(`${origin}/api/tool-events/${id}?event=${event}`,{method:"POST",headers:{ Origin:origin,"User-Agent":"local test browser","CF-Connecting-IP":"192.0.2.5","X-Tool-Visit":visit,...extra }})).status; }
+    for (const extra of [{DNT:"1"},{"Sec-GPC":"1"},{"Sec-Purpose":"prefetch"},{"User-Agent":"Googlebot/2.1"}]) assert.equal(await record("qa","detail_view",a,extra),204);
+    assert.equal(await record("qa","detail_view",a,{Origin:"https://example.invalid"}),403);
+    assert.equal(await record("qa","official_click",a),400); assert.equal((await report(7)).activeTools,0);
+    await runWrangler(root,config,persist,["--command",`INSERT INTO tool_analytics_keys VALUES ('2000-01-01','retired');
+      INSERT INTO tool_analytics_seen VALUES ('2000-01-01','old-visitor');
+      INSERT INTO tool_analytics_visits VALUES ('2000-01-01','qa','old-visit',1,0);
+      INSERT INTO tool_analytics_daily VALUES ('2000-01-01','qa',1,0,0,0,0,'2000-01-01T00:00:00.000Z');`]);
+    for(const [id,event,visit] of [["qa","github_click",a],["qa","detail_view",a],["qa","detail_view",a],["qa","github_click",a],["qa","demo_click",a],["qa","detail_view",b],["second","detail_view",c],["second","official_click",c]]) assert.equal(await record(id,event,visit),204);
+    for(const days of [7,30,90]) {const r=await report(days); assert.equal(r.trend.length,days); assert.equal(r.totalTools,2);assert.equal(r.activeTools,2);assert.equal(r.popular[0].id,"qa");assert.equal(r.categories.length,1);
+      const {day,...today}=r.trend.at(-1);assert.deepEqual(today,{views:3,converted:2,official:1,github:2,demo:1,visitors:1}); }
+    assert.deepEqual(await Promise.all([record("qa","detail_view",a),record("qa","detail_view",a)]),[204,204]);
+    const clean = await runWrangler(root,config,persist,["--command",`SELECT
+      (SELECT COUNT(*) FROM tool_analytics_keys WHERE day='2000-01-01') AS keys_left,
+      (SELECT COUNT(*) FROM tool_analytics_seen WHERE day='2000-01-01') AS hashes_left,
+      (SELECT COUNT(*) FROM tool_analytics_visits WHERE day='2000-01-01') AS visits_left`]);
+    assert.deepEqual(clean[0].results,[{keys_left:0,hashes_left:0,visits_left:0}]);
+    const backup = await (await fetch(origin+"/api/admin/backup",{headers:auth})).json();
+    assert.equal(backup.data.toolAnalytics.length,2);assert.equal(backup.data.toolAudience.length,1);
+    for(const privateValue of [a,b,c,"192.0.2.5","local test browser","tool_analytics_seen","tool_analytics_keys"])assert.ok(!JSON.stringify(backup).includes(privateValue));
+    const post = (path,body) => fetch(origin+path,{method:"POST",headers:{...auth,"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const invalid = structuredClone(backup); invalid.data.toolAnalytics[0].tool_id="missing";
+    assert.equal((await post("/api/admin/backup",invalid)).status,400); assert.equal((await report(7)).trend.at(-1).views,3);
+    assert.equal((await post("/api/admin/factory-reset",{})).status,200);assert.equal((await report(7)).activeTools,0);
+    assert.equal((await post("/api/admin/backup",backup)).status,200);assert.equal((await report(7)).trend.at(-1).converted,2);
+    await stopPagesDev(server.child);server=null;
+    const migratedIndexes = await runWrangler(root,config,persist,["--command",
+      `SELECT name FROM sqlite_master WHERE type='index' AND name IN (
+         'idx_tools_created_sort','idx_tools_category_created_sort','idx_tools_featured_created_sort',
+         'idx_tools_latest_sort','idx_tools_category_latest_sort','idx_tools_featured_latest_sort'
+       ) ORDER BY name;
+       SELECT value FROM app_settings WHERE key='database_schema_version'`]);
+    assert.deepEqual(migratedIndexes[0].results.map(row=>row.name),[
+      "idx_tools_category_created_sort",
+      "idx_tools_created_sort",
+      "idx_tools_featured_created_sort"
+    ]);
+    assert.deepEqual(migratedIndexes[1].results,[{value:"19"}]);
+  } finally { if(server) await stopPagesDev(server.child); await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:250}); }
+});
+
 test("full backup round-trips all current data without exporting secrets", {
   timeout: 180_000
 }, async () => {
@@ -1623,7 +1833,7 @@ test("full backup round-trips all current data without exporting secrets", {
     const backup = await exportResponse.json();
     assert.equal(exportResponse.status, 200, JSON.stringify(backup));
     assert.equal(backup.source, "htools-backup");
-    assert.equal(backup.version, "4");
+    assert.equal(backup.version, "5");
     assert.equal(backup.data.telegramMessages[0].last_pushed_media_enabled, 1);
     assert.deepEqual(backup.counts, {
       tools: 1,

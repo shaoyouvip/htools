@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { transpileTypeScript, parseTypeScript } from "../helpers/typescript.mjs";
 
 const [
   adminSource,
@@ -53,7 +54,7 @@ const githubMetadataSource = (
 
 function extractDeclarations(source, names, fileName) {
   const found = new Map();
-  const tree = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
+  const tree = parseTypeScript(fileName, source);
   const visit = (node) => {
     if (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) {
       found.set(node.name.text, node.getText(tree).replace(/^export\s+/, ""));
@@ -64,7 +65,7 @@ function extractDeclarations(source, names, fileName) {
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(tree);
   return names.map((name) => {
@@ -84,9 +85,7 @@ const quickPushFunctions = [
   ], "admin-helpers.ts"),
   extractDeclarations(clientTelegramSource, ["getTelegramText"], "telegram.ts")
 ].join("\n");
-const quickPushProgram = ts.transpileModule(quickPushFunctions, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-}).outputText;
+const quickPushProgram = transpileTypeScript(quickPushFunctions);
 
 // 请求、状态和预览渲染使用替身；分类归一化、草稿加载及保存执行产品真实函数。
 function createQuickPushRuntime(resourceType, category) {
@@ -331,13 +330,11 @@ test("GitHub 信息卡加载复用真实仓库和五项网格，失败与空态�
     import("react-dom/server"),
     readFile(new URL("../../src/components/admin-skeletons/LoadingSkeleton.tsx", import.meta.url), "utf8")
   ]);
-  const program = ts.transpileModule([
+  const program = transpileTypeScript([
     extractDeclarations(githubMetadataSource, ["AdminGitHubMetadataCard"], "AdminGitHubMetadata.tsx"),
     extractDeclarations(loadingSource, ["getAdminLoadingProps", "AdminSkeletonLines"], "LoadingSkeleton.tsx")
-  ].join("\n"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React }
-  }).outputText;
-  const Card = new Function("React", "Github", "formatGitHubCount", "formatGitHubUpdatedAt", "AdminDetailPlaceholder",
+  ].join("\n"), { fileName: "fragment.tsx", jsx: "classic" });
+  const Card = new Function("React", "Github", "formatGitHubCount", "formatGitHubPushedAt", "AdminDetailPlaceholder",
     `${program}; return AdminGitHubMetadataCard;`
   )(
     React,
@@ -348,11 +345,11 @@ test("GitHub 信息卡加载复用真实仓库和五项网格，失败与空态�
   );
   const detailText = {
     empty: "暂无仓库信息", failed: "读取失败", loading: "读取中", title: "GitHub 信息",
-    stars: "星标", forks: "分支", language: "语言", license: "许可证", updatedAt: "更新时间"
+    stars: "星标", forks: "分支", language: "语言", license: "许可证", lastCommit: "最近提交"
   };
   const props = { canLoad: true, detailText, failed: false, loading: false, previewLoading: false, metadata: null };
   const render = (overrides = {}) => renderToStaticMarkup(React.createElement(Card, { ...props, ...overrides }));
-  const metadata = { fullName: "example/project", stars: 123, forks: 45, language: "TypeScript", license: "MIT", updatedAt: "2026-10-17" };
+  const metadata = { fullName: "example/project", stars: 123, forks: 45, language: "TypeScript", license: "MIT", pushedAt: "2026-10-17" };
   for (const flags of [{ loading: true }, { previewLoading: true }]) {
     for (const value of [null, metadata]) {
       const html = render({ ...flags, metadata: value });

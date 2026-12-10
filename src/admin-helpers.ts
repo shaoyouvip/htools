@@ -36,6 +36,7 @@ export type PendingAdminCategoryAction = {
 
 export type ThemeMode = "light" | "dark" | "system";
 export type AdminView =
+  | "analytics"
   | "tools"
   | "articles"
   | "push"
@@ -115,6 +116,7 @@ export const initialAdminCategorySettings: AdminCategorySettings = {
 };
 
 const adminViewPaths: Record<AdminView, string> = {
+  analytics: "analytics/tools",
   tools: "tools",
   articles: "articles",
   content: "content",
@@ -138,6 +140,7 @@ function getAdminViewFromPath(pathname: string) {
     return "system";
   }
 
+  if (normalizedPath === getAdminPath("analytics")) return "analytics";
   const segment = normalizedPath.match(/^\/admin(?:\/([^/?#]+))?$/)?.[1] ?? null;
   return (
     Object.entries(adminViewPaths).find(([, path]) => path === segment)?.[0] as
@@ -202,7 +205,7 @@ export function normalizeContentSourceForm(source: ContentSource): ContentSource
   };
 }
 
-function isoToDatetimeLocal(value?: string | null) {
+export function isoToDatetimeLocal(value?: string | null) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";

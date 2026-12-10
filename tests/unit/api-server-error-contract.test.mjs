@@ -44,7 +44,7 @@ test("mixed endpoints retain INVALID_REQUEST for user-supplied writes", async ()
   assert.match(backup, /article \$\{article\.id\} references a missing content item/);
   assert.match(backup, /article\.content_item_id !== item\.id/);
   assert.match(backup, /item\.article_id !== article\.id/);
-  assert.doesNotMatch(backup, /row\.tool_id/);
+  assert.doesNotMatch(backup.slice(backup.indexOf("function normalizeTelegramMessageRow"), backup.indexOf("function normalizeSettingRow")), /row\.tool_id/);
   assert.doesNotMatch(backup, /row\.link_preview_enabled/);
 });
 

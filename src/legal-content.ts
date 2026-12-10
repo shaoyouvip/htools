@@ -32,6 +32,10 @@ export function getLegalPageContent(kind: LegalPageKind, locale: Locale, siteNam
               ]
             },
             {
+              title: "工具详情页统计",
+              paragraphs: ["详情页在可见时向本站记录一次访问及官网、GitHub 或演示链接的点击，不设置统计 Cookie。只在内存中用网络地址和浏览器标识计算每日轮换密钥的散列，不保存原始 IP 或浏览器标识。不同日期不关联访客。首次收到北京时间新一天的事件时清理旧去重标识和超过 90 天的汇总；备份仅含汇总。开启浏览器 DNT 或 GPC 时不记录。"]
+            },
+            {
               title: "Umami 访问统计",
               paragraphs: [
                 "仅当站点管理员完成配置并在后台启用后，页面才会加载 Umami 统计。未启用时，本站不会向 Umami 发送访问数据。",
@@ -56,6 +60,7 @@ export function getLegalPageContent(kind: LegalPageKind, locale: Locale, siteNam
               title: "第三方服务与外部资源",
               paragraphs: [
                 "站点可能使用 Cloudflare 提供托管、数据库、安全验证与网络服务，使用 GitHub 读取公开仓库信息并接收由你确认创建的 Issue，并在启用后使用 Umami 进行访问统计。相关数据也会受到各服务提供方自身条款与隐私政策的约束。",
+                "访问 GitHub 工具详情时，浏览器会读取公开仓库资料及所有者头像。打开 README 时，浏览器向本站读取公开文档；本站服务端可使用部署者配置的 GitHub 只读令牌向 GitHub 核对并缓存公开正文。访客不会收到该令牌；文档图片仍可能由原网站或配置的代理提供。",
                 "工具、文章、订阅内容中的外部链接和图片可能由第三方网站直接提供，或按管理员配置通过代理服务加载。访问这些资源时，相应网站或代理服务可能收到必要的网络请求信息。"
               ]
             },
@@ -99,6 +104,10 @@ export function getLegalPageContent(kind: LegalPageKind, locale: Locale, siteNam
               ]
             },
             {
+              title: "Tool detail analytics",
+              paragraphs: ["Visible tool pages record a visit and website, GitHub or demo clicks on this site without analytics cookies. Network address and browser information are used in memory with a daily rotating key; raw IP addresses and user agents are not stored. Visitors are not linked across days. The first event of a new Beijing calendar day (UTC+8) clears old deduplication identifiers and aggregates older than 90 days. Backups contain aggregates only. DNT and GPC opt out."]
+            },
+            {
               title: "Umami Analytics",
               paragraphs: [
                 "The site loads Umami analytics only after an administrator has configured and enabled it. When it is disabled, this site sends no visit data to Umami.",
@@ -123,6 +132,7 @@ export function getLegalPageContent(kind: LegalPageKind, locale: Locale, siteNam
               title: "Third-Party Services and External Resources",
               paragraphs: [
                 "The site may use Cloudflare for hosting, databases, security verification, and network services; GitHub for public repository data and issues you confirm; and Umami for analytics when enabled. Data handled by these providers is also subject to their own terms and privacy policies.",
+                "For GitHub tools, your browser reads public repository details and the owner’s avatar. Opening the README requests a public document from this site. The server may use the operator’s GitHub read-only token to verify and cache public content. Visitors never receive that token. Images in the document may still load from their source or the configured proxy.",
                 "External links and images in tools, articles, and content feeds may load directly from third-party sites or through a proxy configured by the administrator. The relevant site or proxy may receive network request information needed to serve the resource."
               ]
             },

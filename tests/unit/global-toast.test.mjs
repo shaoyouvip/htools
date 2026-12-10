@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { transpileTypeScript, parseTypeScript } from "../helpers/typescript.mjs";
 
 const [app, admin, styles] = await Promise.all([
   readFile(new URL("../../src/App.tsx", import.meta.url), "utf8"),
@@ -12,14 +13,14 @@ const [app, admin, styles] = await Promise.all([
 ]);
 
 function declaration(source, name, kind = "variable") {
-  const ast = ts.createSourceFile("Notifications.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const ast = parseTypeScript("Notifications.tsx", source);
   let result;
   function visit(node) {
     const matches = kind === "function"
       ? ts.isFunctionDeclaration(node) && node.name?.text === name
       : ts.isVariableStatement(node) && node.declarationList.declarations.some((entry) => entry.name.getText(ast) === name);
     if (matches) result = node.getText(ast);
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(ast);
   assert.ok(result, `缺少通知声明：${name}`);
@@ -27,9 +28,7 @@ function declaration(source, name, kind = "variable") {
 }
 
 function execute(source, scope, result) {
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-  }).outputText;
+  const compiled = transpileTypeScript(source);
   return new Function(...Object.keys(scope), `${compiled}\nreturn ${result};`)(...Object.values(scope));
 }
 
@@ -120,10 +119,7 @@ test("前后台通知共用可换行的样式和手机安全区", () => {
 
 test("公共通知区域同时渲染所有消息并提供统一的无障碍关联", async () => {
   const source = declaration(app, "GlobalToasts", "function");
-  let compiled = ts.transpileModule(`export ${source}`, {
-    fileName: "GlobalToasts.tsx",
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX }
-  }).outputText;
+  let compiled = transpileTypeScript(`export ${source}`, { fileName: "GlobalToasts.tsx" });
   compiled = compiled.replaceAll('from "react/jsx-runtime"', `from "${import.meta.resolve("react/jsx-runtime")}"`);
   compiled = `const createPortal = (children) => children; const document = { body: {} };\n${compiled}`;
   const { GlobalToasts } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);

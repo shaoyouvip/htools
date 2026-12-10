@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { transpileTypeScript } from "../helpers/typescript.mjs";
 
 const apiClientSource = await readFile(
   new URL("../../src/api-client.ts", import.meta.url),
@@ -63,12 +63,7 @@ const securityCardSource = await readFile(
   "utf8"
 );
 
-const compiledApiClient = ts.transpileModule(apiClientSource, {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022
-  }
-}).outputText;
+const compiledApiClient = transpileTypeScript(apiClientSource);
 const apiClient = await import(
   `data:text/javascript;base64,${Buffer.from(compiledApiClient).toString("base64")}`
 );

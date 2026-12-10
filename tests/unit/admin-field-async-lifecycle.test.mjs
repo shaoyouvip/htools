@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { transpileTypeScript } from "../helpers/typescript.mjs";
 
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-const compile = (source, fileName) => ts.transpileModule(source, {
-  fileName,
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-}).outputText;
+const compile = (source, fileName) => transpileTypeScript(source, { fileName });
 const hooksUrl = moduleUrl(`
   let runtime;
   export const setRuntime = (value) => { runtime = value; };

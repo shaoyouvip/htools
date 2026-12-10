@@ -1,4 +1,6 @@
-import { ArrowDownUp, ArrowRightLeft, ArrowUp, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Eraser, FileText, LogOut, PanelLeft, Plus, RefreshCw, Rss, Search, Send, Settings, ShieldCheck, Star, SquarePen, Trash2, Upload, Wrench, X } from "lucide-react";
+import AdminToolAnalytics from "./components/AdminToolAnalytics";
+import { analyticsText } from "./i18n/tool-analytics";
+import { ChartNoAxesColumn, ArrowDownUp, ArrowRightLeft, ArrowUp, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Eraser, FileText, LogOut, PanelLeft, Plus, RefreshCw, Rss, Search, Send, Settings, ShieldCheck, Star, SquarePen, Trash2, Upload, Wrench, X } from "lucide-react";
 import { ChangeEvent, CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { applyAdminCategoryAction, checkLinks, createArticle, createContentSource, createTool, deleteArticle, deleteContentSource, deleteTelegramPush, deleteTool, exportBackupData, exportToolSourceData, importTools, loadAdminAiSettings, loadAdminArticle, loadAdminArticles, loadAdminAuthConfig, loadAdminCategoryConfiguration, loadAdminTools, loadContentItemArticlePreview, loadContentItems, loadContentSources, loadProxySettings, loadSiteConfiguration, loadSiteSettings, loadSourceSettings, loadTelegramMessage, loadTelegramPushRecords, loadTelegramSettings, loadTelegramSource, login, patchSiteSettings, resetFactorySettings, restoreBackupData, saveAdminAiSettings, saveAdminCategoryIcon, saveAdminCategorySettings, saveProxySettings, saveSourceSettings, saveTelegramMessage, sendTelegramMessage, syncContentSource, updateArticle, updateArticlePublished, updateContentSource, convertContentItemToArticle, previewContentSource, updateTelegramMessage, updateTool, type AdminAuthConfig } from "./admin-api";
@@ -7,7 +9,7 @@ import { CategoryIcon } from "./components/CategoryIcon";
 import { AdminCategoryIconDialog } from "./components/AdminCategoryIconDialog";
 import { translations, type Locale, type Messages } from "./i18n";
 import { normalizeProxyBaseUrl, normalizeProxyMode, normalizeProxyScope, proxifyUrl } from "./proxy";
-import { ADMIN_AI_MODELS, type AdminAiSettings, type AdminCategoryAction, type AdminCategoryScope, type AdminCategorySettings, type Article, type ArticleInput, type ArticleSummary, type ContentItemSummary, type ContentSource, type ContentSourceInput, type ContentSyncResponse, type FeedPreview, type FooterSettings, type HomeHeroContent, type LinkCheckResult, type ProxySettings, type HtoolsBackup, type SiteSettings, type SourceSettings, type TelegramMessage, type TelegramPushRecord, type TelegramResourceType, type TelegramSettings, type Tool, type ToolImportMode, type ToolInput, type UmamiSettings } from "./types";
+import { ADMIN_AI_MODEL_LABELS, ADMIN_AI_MODELS, type AdminAiSettings, type AdminCategoryAction, type AdminCategoryScope, type AdminCategorySettings, type Article, type ArticleInput, type ArticleSummary, type ContentItemSummary, type ContentSource, type ContentSourceInput, type ContentSyncResponse, type FeedPreview, type FooterSettings, type HomeHeroContent, type LinkCheckResult, type ProxySettings, type HtoolsBackup, type SiteSettings, type SourceSettings, type TelegramMessage, type TelegramPushRecord, type TelegramResourceType, type TelegramSettings, type Tool, type ToolImportMode, type ToolInput, type UmamiSettings } from "./types";
 import { DEFAULT_FOOTER_SETTINGS, DEFAULT_HOME_HERO_SETTINGS, DEFAULT_SITE_SETTINGS, formatFooterJson, getEditableSiteSettings, getFooterFormValues, getHomeHeroSettings, getLocalizedErrorMessage, getSiteDisplayName, getSiteFooterSettings, getSourceErrorMessage, isSiteIconDataUrl, readSiteIconFile } from "./site-helpers";
 import {
   cleanArticleDisplayText,
@@ -70,7 +72,7 @@ import {
   rememberNextDialogReturnFocus
 } from "./components/AdminDialog";
 import { AdminEmptyState, AdminInitialLoadError, AdminSettingsLoadError } from "./components/AdminPanelStates";
-import { AdminArticleCard, AdminToolCard } from "./components/admin-cards";
+import { AdminArticleCard, AdminCardGrid, AdminToolCard } from "./components/admin-cards";
 import { AdminTelegramPushButton } from "./components/AdminTelegramPushButton";
 import { AdminCardActionMenu } from "./components/AdminCardActionMenu";
 import {
@@ -105,6 +107,7 @@ import {
 } from "./components/AdminGitHubMetadata";
 import { AdminTagsField, AdminTextField, AdminTextareaField, AdminUrlField } from "./components/AdminResourceFields";
 import UtilityMenuControls from "./components/UtilityMenuControls";
+import { AdminAppAboutDialog, AdminAppUpdateButton } from "./components/AdminAppUpdateButton";
 import { TELEGRAM_MARKDOWN_EDITOR_ACTIONS, type MarkdownEditorMode } from "./markdown-editor";
 import TurnstileWidget from "./components/TurnstileWidget";
 import {
@@ -135,6 +138,7 @@ import {
   countContentCategorySources,
   datetimeLocalToIso,
   formatAdminDate,
+  isoToDatetimeLocal,
   getAdminCategoryDisplayLabel,
   getAdminCategoryLabelWidth,
   getAdminPath,
@@ -762,6 +766,7 @@ export default function AdminApp({
   const contentSourceEditorCloseRequestRef = useRef<(() => void) | null>(null);
   const contentConvertCloseRequestRef = useRef<(() => void) | null>(null);
   const articlePublishTimeRef = useRef<HTMLInputElement>(null);
+  const toolCreatedAtRef = useRef<HTMLInputElement>(null);
   const [adminView, setAdminView] = useState<AdminView>(() => getInitialAdminView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem("htools_admin_sidebar") === "collapsed"
@@ -882,6 +887,7 @@ export default function AdminApp({
     () => new Set()
   );
   const [sidebarAnimating, setSidebarAnimating] = useState(false);
+  const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const mobileSidebarRef = useRef<HTMLElement>(null);
   const mobileSidebarCloseRef = useRef<HTMLButtonElement>(null);
@@ -1043,7 +1049,7 @@ export default function AdminApp({
   const workspaceText = getAdminWorkspaceText(locale);
   const categoryText = workspaceText.category;
   const articleText = getArticleText(locale);
-  const telegramText = getTelegramText(locale);
+  const telegramText = useMemo(() => getTelegramText(locale), [locale]);
   const isTelegramPushConfirmBusy = pendingTelegramUncertainRetry?.context === "quick"
     ? telegramQuickSaving
     : pendingTelegramUncertainRetry?.context === "editor"
@@ -1210,7 +1216,7 @@ export default function AdminApp({
     telegramMediaUrl !== telegramMessage.mediaUrl ||
     JSON.stringify(telegramEditedResource) !== JSON.stringify(telegramMessage.resource)
   ));
-  const activeTitle =
+  const activeTitle = adminView === "analytics" ? analyticsText[locale].nav :
     adminView === "articles"
       ? articleText.adminNav
       : adminView === "content"
@@ -1933,6 +1939,34 @@ export default function AdminApp({
       return (right.created_at ?? "").localeCompare(left.created_at ?? "");
     });
   }, [adminCategory, adminSearch, toolSortMode, tools]);
+
+  // 列表仅在展示数据变化时重算；点击操作仍读取最近一次提交的表单、会话和写入锁状态。
+  const toolCardActions = {
+    edit: openEdit,
+    remove: (tool: Tool) => {
+      if (!isWriteEntityLocked("tool", tool.id)) setPendingDeleteTool(tool);
+    },
+    push: (tool: Tool) => void openTelegramQuickPush(createTelegramToolResource(tool)),
+    toggleFeatured: requestToggleFeatured
+  };
+  const toolCardActionsRef = useRef(toolCardActions);
+  useLayoutEffect(() => { toolCardActionsRef.current = toolCardActions; });
+  const libraryCards = useMemo(() => adminView !== "tools" ? null : visibleTools.map(tool => (
+    <AdminToolCard
+      key={tool.id}
+      isBusy={writeLockedEntityKeys.has(getAdminWriteEntityKey("tool", tool.id))}
+      onDelete={() => toolCardActionsRef.current.remove(tool)}
+      onEdit={() => toolCardActionsRef.current.edit(tool)}
+      onTelegram={() => toolCardActionsRef.current.push(tool)}
+      onToggleFeatured={() => toolCardActionsRef.current.toggleFeatured(tool)}
+      proxySettings={proxySettings}
+      t={t}
+      telegramEnabled={telegramSettings.enabled}
+      telegramText={telegramText}
+      tool={tool}
+    />
+  )), [adminView, visibleTools, writeLockedEntityKeys, proxySettings, t, telegramSettings.enabled, telegramText]);
+
   const articleExistingCategories = useMemo(() => {
     const names = sortCategoriesBySettings(
       [
@@ -2955,7 +2989,7 @@ export default function AdminApp({
     sidebarAnimationTimer.current = window.setTimeout(() => {
       setSidebarAnimating(false);
       sidebarAnimationTimer.current = null;
-    }, 320);
+    }, 220);
   }
 
   function selectAdminView(nextView: AdminView) {
@@ -2989,7 +3023,7 @@ export default function AdminApp({
         : adminCategory;
 
     setEditingTool(null);
-    setForm({ ...initialForm, category });
+    setForm({ ...initialForm, category, createdAt: "" });
     setToolTagText(formatTagInputText(initialForm.tags));
     toolGitHub.reset();
     setFormOpen(true);
@@ -2997,7 +3031,7 @@ export default function AdminApp({
 
   function openEdit(tool: Tool) {
     if (isWriteEntityLocked("tool", tool.id)) return;
-    const nextForm = normalizeForm(tool);
+    const nextForm = { ...normalizeForm(tool), createdAt: isoToDatetimeLocal(tool.created_at) };
 
     setEditingTool(tool);
     setForm(nextForm);
@@ -3638,13 +3672,20 @@ export default function AdminApp({
       const normalizedDemoUrl = normalizeHttpUrlInput(form.demoUrl);
       const normalizedImage = normalizeHttpUrlInput(form.image);
       const tags = parseArticleTagsInput(toolTagText);
-      const payload = {
+      const rawCreatedAt = (form.createdAt ?? "").trim();
+      const initialCreatedAt = editingTool ? isoToDatetimeLocal(editingTool.created_at) : "";
+      const nextCreatedAt =
+        rawCreatedAt && (!editingTool || rawCreatedAt !== initialCreatedAt)
+          ? datetimeLocalToIso(rawCreatedAt)
+          : undefined;
+      const payload: ToolInput = {
         ...form,
         category,
         url: normalizedUrl,
         demoUrl: normalizedDemoUrl,
         image: normalizedImage || createImageFromUrl(normalizedUrl),
-        tags
+        tags,
+        createdAt: nextCreatedAt || undefined
       };
 
       if (editingTool) {
@@ -4398,6 +4439,9 @@ export default function AdminApp({
             <Send size={18} />
             <span>{telegramText.management.nav}</span>
           </button>
+          <button className={adminView === "analytics" ? "is-active" : ""} type="button" onClick={() => selectAdminView("analytics")}>
+            <ChartNoAxesColumn size={18} /><span>{analyticsText[locale].nav}</span>
+          </button>
 
           <span className="admin-sidebar-section">{t.admin.settings}</span>
           <button className={adminView === "import-export" ? "is-active" : ""}
@@ -4427,6 +4471,16 @@ export default function AdminApp({
           <UtilityMenuControls
             className="admin-sidebar-utility"
             controller={adminUtilityMenuController}
+            extra={
+              <AdminAppUpdateButton
+                iconSize={17}
+                locale={locale}
+                onOpen={() => {
+                  closeMobileSidebar();
+                  setAboutDialogOpen(true);
+                }}
+              />
+            }
             iconSize={17}
             locale={locale}
             localeControlClassName="admin-utility-menu"
@@ -4460,7 +4514,7 @@ export default function AdminApp({
       />
 
       <main className="admin-main">
-        <header className="admin-topbar">
+        <header className={`admin-topbar ${adminView === "analytics" ? "is-analytics-topbar" : ""}`.trim()}>
           <div className="admin-breadcrumb">
             <button ref={sidebarToggleRef}
               className={`admin-sidebar-toggle ${sidebarAnimating ? "is-toggling" : ""}`}
@@ -4484,6 +4538,12 @@ export default function AdminApp({
               <div
                 className="admin-command-row admin-system-settings-topbar-slot"
                 id="admin-system-settings-topbar-slot"
+              />
+            ) : null}
+            {adminView === "analytics" ? (
+              <div
+                className="admin-command-row admin-analytics-topbar-slot"
+                id="admin-analytics-topbar-slot"
               />
             ) : null}
             {adminView === "tools" ? (
@@ -4726,31 +4786,9 @@ export default function AdminApp({
                 t={t}
               />
             ) : visibleTools.length ? (
-              <section className="admin-tool-grid" aria-label={t.admin.manageTools}>
-                {visibleTools.map((tool) => (
-                  <AdminToolCard
-                    key={tool.id}
-                    isBusy={writeLockedEntityKeys.has(
-                      getAdminWriteEntityKey("tool", tool.id)
-                    )}
-                    onDelete={() => {
-                      if (!isWriteEntityLocked("tool", tool.id)) {
-                        setPendingDeleteTool(tool);
-                      }
-                    }}
-                    onEdit={() => openEdit(tool)}
-                    onTelegram={() =>
-                      void openTelegramQuickPush(createTelegramToolResource(tool))
-                    }
-                    onToggleFeatured={() => requestToggleFeatured(tool)}
-                    proxySettings={proxySettings}
-                    t={t}
-                    telegramEnabled={telegramSettings.enabled}
-                    telegramText={telegramText}
-                    tool={tool}
-                  />
-                ))}
-              </section>
+              <AdminCardGrid ariaLabel={t.admin.manageTools} itemCount={visibleTools.length}>
+                {libraryCards}
+              </AdminCardGrid>
             ) : (
               <AdminEmptyState
                 action={
@@ -4792,7 +4830,7 @@ export default function AdminApp({
               />
             ) : visibleArticles.length ? (
               <>
-                <section className="admin-tool-grid" aria-label={articleText.adminTitle}>
+                <AdminCardGrid ariaLabel={articleText.adminTitle} itemCount={visibleArticles.length}>
                   {visibleArticles.map((article) => (
                     <AdminArticleCard
                       article={article}
@@ -4819,7 +4857,7 @@ export default function AdminApp({
                       telegramText={telegramText}
                     />
                   ))}
-                </section>
+                </AdminCardGrid>
                 {adminArticlesHasMore ? (
                   <div className="content-flow-load-more">
                     <button className="ghost-button" disabled={isLoadingMoreArticles}
@@ -4989,6 +5027,7 @@ export default function AdminApp({
             />
           ) : null}
 
+          {adminView === "analytics" && <AdminToolAnalytics token={token} locale={locale} t={t} />}
           {adminView === "system" ? (
             <AdminSystemSettingsPanel
               locale={locale}
@@ -5564,6 +5603,16 @@ export default function AdminApp({
         </Dialog>
       ) : null}
 
+      {aboutDialogOpen ? (
+        <AdminAppAboutDialog
+          locale={locale}
+          onClose={() => setAboutDialogOpen(false)}
+          proxySettings={proxySettings}
+          t={t}
+          token={token}
+        />
+      ) : null}
+
       {formOpen ? (
         <Dialog
           closeRequestRef={toolEditorCloseRequestRef}
@@ -5808,6 +5857,38 @@ export default function AdminApp({
               </div>
             </div>
 
+            <div className="tool-form-field">
+              <div className="tool-form-field-head">
+                <label htmlFor="admin-tool-created-at">{t.form.createdAt}</label>
+              </div>
+              <small className="form-field-help">{t.form.createdAtHelp}</small>
+              <div className="admin-resource-input-row has-input-aside">
+                <input
+                  id="admin-tool-created-at"
+                  ref={toolCreatedAtRef}
+                  type="datetime-local"
+                  value={form.createdAt ?? ""}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      createdAt: event.target.value
+                    }))
+                  }
+                />
+                <AdminFieldAssistButton
+                  icon={<CalendarDays size={16} />}
+                  label={t.form.createdAtAction}
+                  mobileLabel={locale === "zh" ? "时间" : "Time"}
+                  onClick={() => {
+                    const input = toolCreatedAtRef.current;
+                    if (!input) return;
+                    if (typeof input.showPicker === "function") input.showPicker();
+                    else input.focus();
+                  }}
+                />
+              </div>
+            </div>
+
             <AdminGitHubMetadataCard
               canLoad={canFillGitHubMetadata}
               detailText={githubMetadataDetailText}
@@ -6014,7 +6095,6 @@ export default function AdminApp({
 
             <div className="tool-form-field">
               <span className="tool-form-label">{articleText.categoryLabel}</span>
-              <small className="form-field-help">{articleText.categoryPlaceholder}</small>
               <AdminCategoryFilter
                 {...categoryIconProps("articles")}
                 alignToTopOnOpen
@@ -6228,7 +6308,6 @@ export default function AdminApp({
 
             <div className="tool-form-field">
               <span className="tool-form-label">{contentText.categoryLabel}</span>
-              <small className="form-field-help">{contentText.categoryPlaceholder}</small>
               <AdminCategoryFilter
                 {...categoryIconProps("content")}
                 alignToTopOnOpen
@@ -6345,7 +6424,6 @@ export default function AdminApp({
             />
             <div className="tool-form-field">
               <span className="tool-form-label">{articleText.categoryLabel}</span>
-              <small className="form-field-help">{articleText.categoryPlaceholder}</small>
               <AdminCategoryFilter
                 {...categoryIconProps("articles")}
                 alignToTopOnOpen
@@ -7013,8 +7091,11 @@ function AdminContentFlowPanel({
             type="button"
             onClick={() => onSelectScope({ category: "All", sourceId: "all" })}
           >
-            <span className="content-source-group-chevron" aria-hidden="true" />
-            <span className="content-source-group-copy"><strong>{contentText.allSources}</strong><small>{contentSources.length}</small></span>
+            <span className="content-source-group-chevron" aria-hidden="true"><ChevronDown size={15} /></span>
+            <span className="content-source-group-main">
+              <CategoryIcon category="All" size={16} />
+              <span className="content-source-group-copy"><strong>{contentText.allSources}</strong><small>{contentSources.length}</small></span>
+            </span>
           </button>
           {categoryGroups.map(({ category, label, sources }) => {
             const expanded = expandedCategories.has(category);
@@ -7084,7 +7165,7 @@ function AdminContentFlowPanel({
           </div>
           {selectedSource ? (
             <div className="content-source-toolbar-actions" ref={sourceActions.rootRef}>
-              <button className="icon-button" disabled={writeLockedEntityKeys.has(getAdminWriteEntityKey("content-source", selectedSource.id))} type="button" title={contentText.syncSource} onClick={() => onSyncSources([selectedSource])}><RefreshCw size={15} /></button>
+              <button className="icon-button" disabled={writeLockedEntityKeys.has(getAdminWriteEntityKey("content-source", selectedSource.id))} type="button" title={contentText.syncSource} onClick={() => onSyncSources([selectedSource])}><RefreshCw size={17} /></button>
               <AdminCardActionMenu
                 actions={sourceActions}
                 label={t.actions.menu(selectedSource.title)}
@@ -7120,7 +7201,7 @@ function AdminContentFlowPanel({
                 type="button"
                 onClick={() => onSyncSources(scopeSources)}
               >
-                <RefreshCw size={15} />
+                <RefreshCw size={17} />
               </button>
             </div>
           ) : null}
@@ -7558,6 +7639,7 @@ function AdminCategoryFilter({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const focusTargetRef = useRef<"first" | "last" | null>(null);
+  const triggerTouchRef = useRef(false);
   const directTouchFocusUntilRef = useRef(0);
   const emptyText = categoryText.empty;
   const normalizedFixedCategories = useMemo(
@@ -7659,6 +7741,7 @@ function AdminCategoryFilter({
   }
 
   function closeCategoryFilter(restoreFocus = false) {
+    directTouchFocusUntilRef.current = 0;
     setOpen(false);
 
     if (restoreFocus) {
@@ -7869,20 +7952,22 @@ function AdminCategoryFilter({
           aria-expanded="false"
           aria-haspopup="listbox"
           onPointerDown={(event) => {
-            if (
-              disabled ||
-              !alignToTopOnOpen ||
-              event.pointerType !== "touch"
-            ) {
+            triggerTouchRef.current = event.pointerType === "touch";
+          }}
+          onClick={(event) => {
+            if (disabled) return;
+            const focusDirectly = alignToTopOnOpen && triggerTouchRef.current && event.detail > 0;
+            triggerTouchRef.current = false;
+            if (!focusDirectly) {
+              setOpen(true);
               return;
             }
 
-            event.preventDefault();
+            // 完整点击后才替换触发器，避免松手时误点新出现的关闭或分类按钮。
             directTouchFocusUntilRef.current = performance.now() + 400;
             flushSync(() => setOpen(true));
-          }}
-          onClick={() => {
-            if (!disabled) setOpen(true);
+            scrollFilterToDialogTop("auto");
+            searchRef.current?.focus({ preventScroll: true });
           }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -8012,7 +8097,7 @@ function AdminCategoryFilter({
                               onClick={(event) => {
                                 event.preventDefault();
                                 event.stopPropagation();
-                                setOpen(false);
+                                closeCategoryFilter();
                                 onDeleteCategory?.(category);
                               }}
                             >
@@ -9976,7 +10061,7 @@ function AdminSystemSettingsPanel({
               <div className="source-card-heading">
                 <h3>{maintenanceText.aiTitle}</h3>
                 <SettingsStatusBadge
-                  ariaDescribedBy="ai-settings-description ai-settings-configuration"
+                  ariaDescribedBy="ai-settings-description"
                   disabled={adminAiSettingsSaving || !adminAiSettings.available}
                   disabledLabel={adminAiSettings.available
                     ? maintenanceText.aiDisabled
@@ -9986,12 +10071,9 @@ function AdminSystemSettingsPanel({
                   onChange={toggleAdminAi}
                 />
                 <p id="ai-settings-description">{maintenanceText.aiDescription}</p>
-                <div className="turnstile-config-help" id="ai-settings-configuration">
-                  <span><code>AI</code>{` = ${maintenanceText.aiBindingLabel}`}</span>
-                </div>
               </div>
               <form
-                aria-describedby="ai-settings-description ai-settings-configuration"
+                aria-describedby="ai-settings-description"
                 className="proxy-settings-form"
                 onSubmit={saveAdminAiForm}
               >
@@ -10004,11 +10086,9 @@ function AdminSystemSettingsPanel({
                     )}
                     value={adminAiModel}
                   >
-                    {ADMIN_AI_MODELS.map((model, index) => (
+                    {ADMIN_AI_MODELS.map((model) => (
                       <option key={model} value={model}>
-                        {index === 0
-                          ? maintenanceText.aiModelDefault
-                          : maintenanceText.aiModelLlama}
+                        {ADMIN_AI_MODEL_LABELS[model]}
                       </option>
                     ))}
                   </select>
@@ -10064,7 +10144,18 @@ function AdminSystemSettingsPanel({
               enabledLabel={maintenanceText.proxyEnabled}
               onChange={toggleProxy}
             />
-            <p id="proxy-settings-description">{maintenanceText.proxyDescription}</p>
+            <p>
+              <span id="proxy-settings-description">{maintenanceText.proxyDescription}</span>{" "}
+              <span id="proxy-settings-help">{maintenanceText.proxyHelp}</span>{" "}
+              <a
+                className="proxy-project-link"
+                href={EDGEONE_PROXY_PROJECT_URL}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {maintenanceText.proxyProjectLink}
+              </a>
+            </p>
           </div>
           <form
             aria-describedby="proxy-settings-description proxy-settings-help"
@@ -10123,17 +10214,6 @@ function AdminSystemSettingsPanel({
                 </option>
               </select>
             </label>
-            <div className="proxy-settings-help" id="proxy-settings-help">
-              <p>{maintenanceText.proxyHelp}</p>
-              <a
-                className="proxy-project-link"
-                href={EDGEONE_PROXY_PROJECT_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
-                {maintenanceText.proxyProjectLink}
-              </a>
-            </div>
             <div className="source-public-actions">
               <button className="ghost-button" disabled={proxySaving || !proxySettingsDirty}
                 type="submit"
@@ -10171,8 +10251,10 @@ function AdminSystemSettingsPanel({
           <article className="source-public-card factory-reset-card" {...getAdminLoadingProps(securitySettingsLoading, showSecuritySettingsSkeleton)}>
           <div>
             <h3>{maintenanceText.resetTitle}</h3>
-            <p id="factory-reset-description">{maintenanceText.resetDescription}</p>
-            <p id="factory-reset-warning">{maintenanceText.resetWarning}</p>
+            <p>
+              <span id="factory-reset-description">{maintenanceText.resetDescription}</span>{" "}
+              <span id="factory-reset-warning">{maintenanceText.resetWarning}</span>
+            </p>
           </div>
           <div className="source-public-actions">
             <button aria-describedby="factory-reset-description factory-reset-warning"
@@ -10191,8 +10273,10 @@ function AdminSystemSettingsPanel({
           <article className="source-public-card backup-restore-card" {...getAdminLoadingProps(securitySettingsLoading, showSecuritySettingsSkeleton)}>
           <div>
             <h3>{maintenanceText.backupTitle}</h3>
-            <p id="backup-settings-description">{maintenanceText.backupDescription}</p>
-            <p id="backup-settings-help">{maintenanceText.backupHelp}</p>
+            <p>
+              <span id="backup-settings-description">{maintenanceText.backupDescription}</span>{" "}
+              <span id="backup-settings-help">{maintenanceText.backupHelp}</span>
+            </p>
           </div>
           {backupFileName ? <code>{backupFileName}</code> : null}
           <span aria-live="polite" className="visually-hidden" id="backup-file-status">

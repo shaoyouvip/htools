@@ -11,8 +11,8 @@ async function readAsset(file) {
 function findJavaScriptDependencies(source, includeDynamic) {
   const dependencies = new Set();
   const importPattern = includeDynamic
-    ? /(?:from|import)\s*(?:\(\s*)?["']\.\/([^"']+\.js)["']/g
-    : /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
+    ? /(?:from|import)\s*(?:\(\s*)?["'`]\.\/([^"'`]+\.js)["'`]/g
+    : /(?:from|import)\s*["'`]\.\/([^"'`]+\.js)["'`]/g;
   let match;
   while ((match = importPattern.exec(source))) {
     dependencies.add(match[1]);

@@ -27,6 +27,7 @@ export type UtilityMenuController = {
 export default function UtilityMenuControls({
   className = "",
   controller,
+  extra,
   iconSize = 17,
   locale,
   localeControlClassName = "",
@@ -39,6 +40,7 @@ export default function UtilityMenuControls({
 }: {
   className?: string;
   controller: UtilityMenuController;
+  extra?: ReactNode;
   iconSize?: number;
   locale: Locale;
   localeControlClassName?: string;
@@ -141,6 +143,7 @@ export default function UtilityMenuControls({
     <div className={className}>
       {renderControl("locale")}
       {renderControl("theme")}
+      {extra}
     </div>
   );
 }

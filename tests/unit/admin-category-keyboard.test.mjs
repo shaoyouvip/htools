@@ -79,30 +79,7 @@ test("category filter restores focus for intentional keyboard closure", () => {
   );
 });
 
-test("touch category opening transfers focus directly to its search field", () => {
-  assert.match(source, /import \{ createPortal, flushSync \} from "react-dom"/);
-  assert.match(categoryFilterSource, /onPointerDown=\{\(event\) => \{/);
-  assert.doesNotMatch(categoryFilterSource, /onPointerUp=\{\(event\) => \{/);
-  assert.match(categoryFilterSource, /event\.pointerType !== "touch"/);
-  assert.match(categoryFilterSource, /event\.preventDefault\(\)/);
-  assert.match(categoryFilterSource, /scrollFilterToDialogTop\("auto"\)/);
-  assert.match(
-    categoryFilterSource,
-    /directTouchFocusUntilRef\.current = performance\.now\(\) \+ 400/
-  );
-  assert.match(categoryFilterSource, /flushSync\(\(\) => setOpen\(true\)\)/);
-  assert.match(categoryFilterSource, /const directFocusTimer = window\.setTimeout/);
-  assert.match(categoryFilterSource, /scrollFilterToDialogTop\("auto"\)/);
-  assert.match(categoryFilterSource, /\}, 120\)/);
-  assert.match(
-    categoryFilterSource,
-    /searchRef\.current\?\.focus\(\{ preventScroll: true \}\)/
-  );
-  assert.match(
-    categoryFilterSource,
-    /if \(alignToTopOnOpen && !hasDirectTouchFocus\)/
-  );
-});
+// 触摸展开与聚焦由 tests/browser/category-icons.mjs --editors-only 执行真实输入验证。
 
 test("admin sort remains a native keyboard-operable cycle button", () => {
   const sortSource = source.slice(

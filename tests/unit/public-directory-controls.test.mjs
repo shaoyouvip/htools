@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { Children, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import { transpileTypeScript } from "../helpers/typescript.mjs";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
 const compiled = [];
@@ -33,19 +33,14 @@ const categoryIconUrl = await compile("components/CategoryIcon.tsx", {
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "lucide-react": import.meta.resolve("lucide-react"),
   "../article-helpers": articleHelpers
-}, (source) => ts.transpileModule(source, {
-  fileName: "CategoryIcon.tsx",
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-}).outputText);
+}, (source) => transpileTypeScript(source, { fileName: "CategoryIcon.tsx" }));
+const { getPublicToolRepo } = await import(toolHelpers);
 const controlsUrl = await compile("components/PublicDirectoryControls.tsx", {
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "lucide-react": import.meta.resolve("lucide-react"),
   "./CategoryIcon": categoryIconUrl,
   "../tool-helpers": toolHelpers
-}, (source) => ts.transpileModule(source, {
-  fileName: "PublicDirectoryControls.tsx",
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-}).outputText);
+}, (source) => transpileTypeScript(source, { fileName: "PublicDirectoryControls.tsx" }));
 const { CategoryRail, DirectoryPagination } = await import(controlsUrl);
 const { CategoryIcon } = await import(categoryIconUrl);
 const { translations } = await import(i18nUrl);
@@ -57,6 +52,11 @@ const pagination = (props = {}) => DirectoryPagination({ ...defaults, ...props }
 const buttons = (tree) => Children.toArray(tree.props.children).filter((child) => child.type === "button");
 const pageValues = (tree) => buttons(tree).map((button) => button.props.children)
   .filter((value) => typeof value === "number" || value === "...");
+
+test("只有明确的 GitHub 仓库才展示所属个人或组织的头像", () => {
+  assert.deepEqual(getPublicToolRepo("https://www.github.com/Example-Org/demo.git/tree/main"), {path:"Example-Org/demo",url:"https://github.com/Example-Org/demo",avatar:"https://avatars.githubusercontent.com/Example-Org?s=96"});
+  for (const url of ["https://example.org/group/demo", "https://github.com.example.org/group/demo", "https://github.com/orgs/example", "https://github.com/user", "https://hidden@github.com/user/repo"]) assert.equal(getPublicToolRepo(url),null);
+});
 
 test("公共分页保留首页、中间页和末页的页码窗口", () => {
   assert.deepEqual(pageValues(pagination()), [1, 2, 3, 4, 5, "...", 10]);

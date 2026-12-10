@@ -1,7 +1,7 @@
 [
   {
     "createdAt": "2026-09-26T14:46:22.110Z",
-    "updatedAt": "2026-09-26T14:47:16.942Z",
+    "updatedAt": "2026-12-02T15:44:02.564Z",
     "id": "zrfme-835c7aec",
     "name": "ZRF.ME 聚合直播",
     "description": "打开网页即可观看虎牙、斗鱼、哔哩哔哩、抖音、快手、网易CC、SOOP、YY 等平台的直播，不用安装客户端。",
@@ -17,6 +17,148 @@
       "抖音",
       "快手",
       "网易CC"
+    ],
+    "githubLanguage": "",
+    "githubLicense": "",
+    "featured": true
+  },
+  {
+    "createdAt": "2026-11-08T06:31:59.837Z",
+    "updatedAt": "2026-11-08T06:31:59.837Z",
+    "id": "agent-qa-a207a559",
+    "name": "agent-qa",
+    "description": "agent-qa 是 vostride 的自然语言应用测试工具，可通过 CLI、MCP 和技能测试 Web、Android、iOS 应用；memidex 持久记忆复用经验证的经验，支持自我改进，并保留可审查的运行与步骤证明。",
+    "url": "https://github.com/vostride/agent-qa",
+    "demoUrl": "https://vostride.com/",
+    "image": "https://opengraph.githubassets.com/htools/vostride/agent-qa",
+    "category": "Developer Tools",
+    "tags": [
+      "AI测试",
+      "MCP",
+      "Web",
+      "Android",
+      "iOS",
+      "memidex"
+    ],
+    "githubLanguage": "TypeScript",
+    "githubLicense": "Other",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-11-08T06:18:58.550Z",
+    "updatedAt": "2026-11-08T06:23:25.732Z",
+    "id": "edgeblog-d04b3b69",
+    "name": "EdgeBlog",
+    "description": "一个运行在 Cloudflare Pages 上的动态博客系统。内容与配置全部保存在边缘服务端，后台实时编辑；站点外观、布局、导航、首页模块都可以可视化配置，无需改代码。",
+    "url": "https://github.com/nyoungo/EdgeBlog",
+    "demoUrl": "https://www.068800.xyz/",
+    "image": "https://opengraph.githubassets.com/htools/nyoungo/EdgeBlog",
+    "category": "Blog",
+    "tags": [
+      "Cloudflare Pages",
+      "TypeScript",
+      "React",
+      "EdgeBlog",
+      "博客系统",
+      "动态博客",
+      "MIT License"
+    ],
+    "githubLanguage": "TypeScript",
+    "githubLicense": "MIT",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-10-23T10:43:04.420Z",
+    "updatedAt": "2026-10-23T17:04:51.065Z",
+    "id": "peach-d3fdd815",
+    "name": "Peach",
+    "description": "Peach 蜜桃：单用户、本地优先的个人媒体系统，支持本地和网盘媒体管理、播放、搜索和关注更新等功能。",
+    "url": "https://github.com/peach-mitao/peach",
+    "demoUrl": "https://demo.peach.video/",
+    "image": "https://opengraph.githubassets.com/htools/peach-mitao/peach",
+    "category": "Other Tools",
+    "tags": [
+      "媒体管理",
+      "个人媒体系统",
+      "网盘管理",
+      "视频播放",
+      "Python",
+      "React"
+    ],
+    "githubLanguage": "Python",
+    "githubLicense": "AGPL-3.0",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-07-02T00:00:00.000Z",
+    "updatedAt": "2026-10-16T12:57:59.403Z",
+    "id": "cf-image-hosting",
+    "name": "cf-image-hosting",
+    "description": "在 Telegraph 上免费无限制地托管图像，部署在 Cloudflare 上。",
+    "url": "https://github.com/ifyour/cf-image-hosting",
+    "demoUrl": "",
+    "image": "https://opengraph.githubassets.com/htools/ifyour/cf-image-hosting",
+    "category": "Image Hosting",
+    "tags": [
+      "Image Hosting",
+      "Image",
+      "Open Source"
+    ],
+    "githubLanguage": "",
+    "githubLicense": "",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-07-02T00:00:00.000Z",
+    "updatedAt": "2026-10-16T12:56:52.711Z",
+    "id": "deeplx-for-cloudflare",
+    "name": "deeplx-for-cloudflare",
+    "description": "Deploy DeepLX on Cloudflare。",
+    "url": "https://github.com/ifyour/deeplx-for-cloudflare",
+    "demoUrl": "",
+    "image": "https://opengraph.githubassets.com/htools/ifyour/deeplx-for-cloudflare",
+    "category": "Other Tools",
+    "tags": [
+      "Other Tools",
+      "Open Source"
+    ],
+    "githubLanguage": "",
+    "githubLicense": "",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-07-02T00:00:00.000Z",
+    "updatedAt": "2026-10-16T12:56:06.303Z",
+    "id": "emaction-backend",
+    "name": "emaction.backend",
+    "description": "基于Cloudflare D1实现的 GitHub 风格的 Reactions 点赞功能， 本项目是后端。",
+    "url": "https://github.com/emaction/emaction.backend",
+    "demoUrl": "",
+    "image": "https://opengraph.githubassets.com/htools/emaction/emaction.backend",
+    "category": "Blog",
+    "tags": [
+      "Blog",
+      "D1",
+      "Open Source"
+    ],
+    "githubLanguage": "",
+    "githubLicense": "",
+    "featured": false
+  },
+  {
+    "createdAt": "2026-07-02T00:00:00.000Z",
+    "updatedAt": "2026-10-16T12:55:44.213Z",
+    "id": "emaction-frontend",
+    "name": "emaction.frontend",
+    "description": "基于Cloudflare D1实现的 GitHub 风格的 Reactions 点赞功能， 本项目是前端。",
+    "url": "https://github.com/emaction/emaction.frontend",
+    "demoUrl": "",
+    "image": "https://opengraph.githubassets.com/htools/emaction/emaction.frontend",
+    "category": "Blog",
+    "tags": [
+      "Blog",
+      "D1",
+      "Open Source"
     ],
     "githubLanguage": "",
     "githubLicense": "",
@@ -335,27 +477,6 @@
   {
     "createdAt": "2026-07-02T00:00:00.000Z",
     "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "zmail",
-    "name": "zmail",
-    "description": "Z-Mail - 基于 CloudFlare 的 pages、worker 以及 D1 SQL 搭建的极简临时邮箱服务，支持接收附件。",
-    "url": "https://github.com/zaunist/zmail",
-    "demoUrl": "https://mail.mdzz.uk",
-    "image": "https://opengraph.githubassets.com/htools/zaunist/zmail",
-    "category": "Email",
-    "tags": [
-      "Email",
-      "Workers",
-      "Pages",
-      "D1",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
     "id": "zerolink",
     "name": "ZeroLink",
     "description": "零知识安全传递工具，无账号、端到端加密、服务器无法解密；支持 Password / Passkey 双模式，适合安全传递密码、API Token、恢复码、私密消息和敏感文件。基于 Cloudflare Workers + Durable Objects + R2 构建。",
@@ -570,9 +691,9 @@
     "id": "url-shorten-worker-3",
     "name": "Url-Shorten-Worker",
     "description": "在原分支和 crazypeace 分支部分功能基础上优化了页面，增加了管理员用户、访客身份，增加正则表达式匹配功能，支持了环境变量配置，以及其他细节性改进。",
-    "url": "https://github.com/Monopink/Url-Shorten-Worker",
+    "url": "https://github.com/Monopink/jhshortener",
     "demoUrl": "https://url-shortener-demo.jhw.li",
-    "image": "https://opengraph.githubassets.com/htools/Monopink/Url-Shorten-Worker",
+    "image": "https://opengraph.githubassets.com/htools/Monopink/jhshortener",
     "category": "Short Link",
     "tags": [
       "Short Link",
@@ -1239,24 +1360,6 @@
       "R2",
       "Image",
       "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "period-calculator",
-    "name": "Period Calculator",
-    "description": "AI 驱动的经期周期计算工具，用于周期跟踪、日期预测与相关信息查询。",
-    "url": "https://www.aiperiodcalculator.com",
-    "demoUrl": "https://www.aiperiodcalculator.com",
-    "image": "https://image.thum.io/get/width/1200/crop/720/https://www.aiperiodcalculator.com",
-    "category": "Other Tools",
-    "tags": [
-      "Other Tools",
-      "AI"
     ],
     "githubLanguage": "",
     "githubLicense": "",
@@ -2055,44 +2158,6 @@
   {
     "createdAt": "2026-07-02T00:00:00.000Z",
     "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "emaction-frontend",
-    "name": "emaction.frontend",
-    "description": "基于Cloudflare D1实现的 GitHub 风格的 Reactions 点赞功能， 本项目是前端。",
-    "url": "https://github.com/emaction/emaction.frontend",
-    "demoUrl": "https://emaction.cool",
-    "image": "https://opengraph.githubassets.com/htools/emaction/emaction.frontend",
-    "category": "Blog",
-    "tags": [
-      "Blog",
-      "D1",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "emaction-backend",
-    "name": "emaction.backend",
-    "description": "基于Cloudflare D1实现的 GitHub 风格的 Reactions 点赞功能， 本项目是后端。",
-    "url": "https://github.com/emaction/emaction.backend",
-    "demoUrl": "https://emaction.cool",
-    "image": "https://opengraph.githubassets.com/htools/emaction/emaction.backend",
-    "category": "Blog",
-    "tags": [
-      "Blog",
-      "D1",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
     "id": "edgebin",
     "name": "Edgebin",
     "description": "类似与 httpbin 的 HTTP 测试服务",
@@ -2178,24 +2243,6 @@
       "Pages",
       "AI",
       "Monitor",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "deeplx-for-cloudflare",
-    "name": "deeplx-for-cloudflare",
-    "description": "Deploy DeepLX on Cloudflare。",
-    "url": "https://github.com/ifyour/deeplx-for-cloudflare",
-    "demoUrl": "https://deeplx.mingming.dev",
-    "image": "https://opengraph.githubassets.com/htools/ifyour/deeplx-for-cloudflare",
-    "category": "Other Tools",
-    "tags": [
-      "Other Tools",
       "Open Source"
     ],
     "githubLanguage": "",
@@ -2723,27 +2770,6 @@
   {
     "createdAt": "2026-07-02T00:00:00.000Z",
     "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "cf-vps-monitor",
-    "name": "cf-vps-monitor",
-    "description": "一个部署在 Cloudflare Workers 上的简单 VPS 监控 + 网站监测 面板，使用 Cloudflare D1 数据库存储数据。",
-    "url": "https://github.com/kadidalax/cf-vps-monitor",
-    "demoUrl": "https://vps-monitor.abo-vendor289.workers.dev",
-    "image": "https://opengraph.githubassets.com/htools/kadidalax/cf-vps-monitor",
-    "category": "Monitoring",
-    "tags": [
-      "Monitoring",
-      "Workers",
-      "D1",
-      "Monitor",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
     "id": "cf-tools",
     "name": "CF-TOOLS",
     "description": "整合常用开发工具，AI 助手等。",
@@ -2795,25 +2821,6 @@
       "Other Tools",
       "Workers",
       "AI",
-      "Open Source"
-    ],
-    "githubLanguage": "",
-    "githubLicense": "",
-    "featured": false
-  },
-  {
-    "createdAt": "2026-07-02T00:00:00.000Z",
-    "updatedAt": "2026-07-02T00:00:00.000Z",
-    "id": "cf-image-hosting",
-    "name": "cf-image-hosting",
-    "description": "在 Telegraph 上免费无限制地托管图像，部署在 Cloudflare 上。",
-    "url": "https://github.com/ifyour/cf-image-hosting",
-    "demoUrl": "https://images.mingming.dev",
-    "image": "https://opengraph.githubassets.com/htools/ifyour/cf-image-hosting",
-    "category": "Image Hosting",
-    "tags": [
-      "Image Hosting",
-      "Image",
       "Open Source"
     ],
     "githubLanguage": "",

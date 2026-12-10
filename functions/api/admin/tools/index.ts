@@ -4,6 +4,7 @@ import {
   invalidatePublicApiCache,
   json,
   jsonError,
+  parseOptionalToolCreatedAt,
   requireAdmin,
   toolFromRow,
   validateToolPayload,
@@ -20,7 +21,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const db = await getDatabase(env);
     const result = await db.prepare(
       `SELECT * FROM tools
-       ORDER BY updated_at DESC, created_at DESC, id DESC`
+       ORDER BY created_at DESC, id DESC`
     ).all<ToolRow>();
     return json({ tools: result.results.map(toolFromRow) });
   } catch (error) {
@@ -35,7 +36,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const db = await getDatabase(env);
-    const payload = validateToolPayload((await request.json()) as object);
+    const rawBody = (await request.json()) as object;
+    const payload = validateToolPayload(rawBody);
+    const customCreatedAt = parseOptionalToolCreatedAt(rawBody);
     const id = createId(payload.name);
     const now = new Date().toISOString();
 
@@ -57,7 +60,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         payload.githubLanguage,
         payload.githubLicense,
         payload.featured ? 1 : 0,
-        now,
+        customCreatedAt ?? now,
         now
       )
       .run();

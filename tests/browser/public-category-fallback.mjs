@@ -156,7 +156,7 @@ try {
   }
 
   await navigate(client, `${origin}/`);
-  const home = await until((state) => state.hero && state.requests.categories === 1 && state.requests.tools.length === 1, "Home failure");
+  const home = await until((state) => state.hero && state.requests.categories === 1 && state.requests.tools.length === 1 && state.retry, "Home failure");
   assert.doesNotMatch(home.hero, /\b0\b/, "Unknown category count must not be presented as zero");
   assert.equal(home.retry, true, "Home must expose the same category retry");
   await retryCategories();

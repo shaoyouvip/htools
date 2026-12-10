@@ -45,7 +45,7 @@ function createDatabase({ rows = [], categoryCounts = [] } = {}) {
         async first() {
           if (sql.includes("SELECT value FROM app_settings")) {
             return call.binds[0] === "database_schema_version"
-              ? { value: "18" }
+              ? { value: "19" }
               : { value: "cache-version" };
           }
           return null;

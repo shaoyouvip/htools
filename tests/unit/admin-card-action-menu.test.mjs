@@ -3,14 +3,12 @@ import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { transpileTypeScript, parseTypeScript } from "../helpers/typescript.mjs";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
 async function importTsx(source, fileName) {
-  let compiled = ts.transpileModule(source, {
-    fileName,
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
-  }).outputText;
+  let compiled = transpileTypeScript(source, { fileName });
   for (const specifier of ["react/jsx-runtime", "lucide-react"]) {
     compiled = compiled.replaceAll(`from "${specifier}"`, `from "${import.meta.resolve(specifier)}"`);
   }
@@ -118,14 +116,14 @@ test("五类后台菜单共享展示组件并继续使用原公共 Hook", async 
   assert.match(menuSource, /className="admin-tool-action-menu"/);
 });
 
-const adminAst = ts.createSourceFile("AdminApp.tsx", adminSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const adminAst = parseTypeScript("AdminApp.tsx", adminSource);
 const toggle = adminAst.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "BooleanSegmentedToggle");
 let importModeField;
 function findImportMode(node) {
   if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(adminAst) === "BooleanSegmentedToggle" && node.getText(adminAst).includes("maintenanceText.sourceModeSkip")) {
     importModeField = node;
   }
-  ts.forEachChild(node, findImportMode);
+  node.forEachChild(findImportMode);
 }
 findImportMode(adminAst);
 assert.ok(toggle && importModeField, "导入方式应引用现有 BooleanSegmentedToggle");

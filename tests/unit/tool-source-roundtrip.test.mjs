@@ -137,6 +137,37 @@ test("import timestamps preserve creation time and fall back safely", () => {
   });
 });
 
+test("version 4 backups receive empty analytics arrays while version 5 stays strict", () => {
+  const text = { backupInvalid: "invalid", backupTooLarge: "too large" };
+  const data = {
+    tools: [],
+    articles: [],
+    contentSources: [],
+    contentItems: [],
+    telegramMessages: [],
+    settings: []
+  };
+  const legacy = maintenance.readBackupPayload({
+    source: "htools-backup",
+    version: "4",
+    exportedAt: "2026-12-13T00:00:00.000Z",
+    data
+  }, text);
+
+  assert.equal(legacy.version, "4");
+  assert.deepEqual(legacy.data.toolAnalytics, []);
+  assert.deepEqual(legacy.data.toolAudience, []);
+  assert.throws(
+    () => maintenance.readBackupPayload({ source: "htools-backup", version: "5", data }, text),
+    /invalid/
+  );
+  assert.doesNotThrow(() => maintenance.readBackupPayload({
+    source: "htools-backup",
+    version: "5",
+    data: { ...data, toolAnalytics: [], toolAudience: [] }
+  }, text));
+});
+
 test("local htools.json files reuse the subscription source reader", async () => {
   const text = {
     sourceEmpty: "empty",

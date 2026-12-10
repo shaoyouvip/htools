@@ -23,10 +23,12 @@ type BackupText = {
   backupTooLarge: string;
 };
 
-const SUPPORTED_BACKUP_VERSION = "4";
+const SUPPORTED_BACKUP_VERSIONS = ["4", "5"] as const;
 const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TOOL_SOURCE_FILE_BYTES = 10 * 1024 * 1024;
 const BACKUP_DATA_FIELDS = [
+  "toolAnalytics",
+  "toolAudience",
   "tools",
   "articles",
   "contentSources",
@@ -34,6 +36,10 @@ const BACKUP_DATA_FIELDS = [
   "telegramMessages",
   "settings"
 ] as const;
+
+function isSupportedBackupVersion(value: unknown): value is (typeof SUPPORTED_BACKUP_VERSIONS)[number] {
+  return SUPPORTED_BACKUP_VERSIONS.some((version) => version === value);
+}
 
 export async function fetchToolSource(sourceUrl: string, text: SourceText) {
   const response = await fetch(sourceUrl, {
@@ -102,9 +108,11 @@ export function readBackupPayload(payload: unknown, text: BackupText): HtoolsBac
     throw new Error(text.backupInvalid);
   }
 
+  const version = payload.version;
+
   if (
     payload.source !== "htools-backup" ||
-    payload.version !== SUPPORTED_BACKUP_VERSION
+    !isSupportedBackupVersion(version)
   ) {
     throw new Error(text.backupInvalid);
   }
@@ -114,17 +122,28 @@ export function readBackupPayload(payload: unknown, text: BackupText): HtoolsBac
   }
 
   const data = payload.data;
+  const requiredFields = version === "4"
+    ? BACKUP_DATA_FIELDS.filter((field) => field !== "toolAnalytics" && field !== "toolAudience")
+    : BACKUP_DATA_FIELDS;
 
-  if (BACKUP_DATA_FIELDS.some((field) => !Array.isArray(data[field]))) {
+  if (requiredFields.some((field) => !Array.isArray(data[field]))) {
     throw new Error(text.backupInvalid);
+  }
+
+  const normalizedData: Record<string, unknown> = { ...data };
+  if (version === "4") {
+    for (const field of ["toolAnalytics", "toolAudience"] as const) {
+      if (!(field in normalizedData)) normalizedData[field] = [];
+      else if (!Array.isArray(normalizedData[field])) throw new Error(text.backupInvalid);
+    }
   }
 
   return {
     source: "htools-backup",
-    version: payload.version,
+    version,
     exportedAt: typeof payload.exportedAt === "string" ? payload.exportedAt : "",
-    counts: readBackupCounts(data),
-    data
+    counts: readBackupCounts(normalizedData),
+    data: normalizedData
   };
 }
 
