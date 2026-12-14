@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Eye, MousePointerClick, RefreshCw, TrendingUp, Users } from "lucide-react";
 import type { ToolAnalyticsReport, ToolCounts, TrendDay } from "../../shared/tool-analytics";
@@ -8,20 +8,34 @@ import type { Locale, Messages } from "../i18n";
 import { getLocalizedErrorMessage } from "../site-helpers";
 import { getCategoryLabel } from "../tool-helpers";
 import { requestJsonWithTimeout } from "../api-client";
+import { useToast } from "../toast-context";
+import { useLoadingSkeleton } from "../useLoadingSkeleton";
 import { AdminEmptyState, AdminInitialLoadError } from "./AdminPanelStates";
 import { AdminSkeletonLines, getAdminLoadingProps } from "./admin-skeletons/LoadingSkeleton";
 import "../tool-analytics.css";
 
 const clicks = (row: ToolCounts) => row.official + row.github + row.demo;
 const conversion = (row: Pick<ToolCounts, "views" | "converted">) => row.views ? row.converted / row.views : 0;
+const analyticsReportCache = new Map<string, ToolAnalyticsReport>();
 
-function Trend({ series, label, sumLabel, peakLabel, value, format }: {
+function cacheAnalyticsReport(key: string, report: ToolAnalyticsReport) {
+  analyticsReportCache.delete(key);
+  analyticsReportCache.set(key, report);
+  if (analyticsReportCache.size > 6) {
+    const oldest = analyticsReportCache.keys().next().value;
+    if (oldest !== undefined) analyticsReportCache.delete(oldest);
+  }
+}
+
+function Trend({ series, label, sumLabel, peakLabel, value, format, loading, showSkeleton }: {
   series: TrendDay[];
   label: string;
   sumLabel: string;
   peakLabel: string;
   value: (day: TrendDay) => number;
   format: (n: number) => string;
+  loading: boolean;
+  showSkeleton: boolean;
 }) {
   const gradientId = useId();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -46,7 +60,7 @@ function Trend({ series, label, sumLabel, peakLabel, value, format }: {
   const midDay = series.length >= 3 ? series[Math.floor((series.length - 1) / 2)]?.day : "";
   const stepWidth = count > 1 ? width / (count - 1) : width;
 
-  return <section className="analytics-card analytics-chart-card">
+  return <section className="analytics-card analytics-chart-card" {...getAdminLoadingProps(loading, showSkeleton)}>
     <div className="analytics-card-head">
       <h3>{label}</h3>
       <span className="analytics-chart-meta">
@@ -108,32 +122,52 @@ function Trend({ series, label, sumLabel, peakLabel, value, format }: {
       {midDay && <span>{midDay}</span>}
       <span>{series.at(-1)?.day}</span>
     </div>
+    <AdminSkeletonLines loading={loading} visible={showSkeleton} />
   </section>;
 }
 
 export default function AdminToolAnalytics({ token, locale, t }: { token: string; locale: Locale; t: Messages }) {
   const text = analyticsText[locale];
+  const notify = useToast();
   const [days, setDays] = useState(7), [reload, setReload] = useState(0);
-  const [data, setData] = useState<ToolAnalyticsReport | null>(null);
+  const [data, setData] = useState<ToolAnalyticsReport | null>(
+    () => analyticsReportCache.get(`${token}:7`) ?? null
+  );
   const [error, setError] = useState<Error | null>(null), [loading, setLoading] = useState(true);
   const [topbarTarget, setTopbarTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setTopbarTarget(document.getElementById("admin-analytics-topbar-slot"));
   }, []);
   useEffect(() => {
+    const cacheKey = `${token}:${days}`;
+    const cached = analyticsReportCache.get(cacheKey);
+    if (cached) setData(cached);
     const controller = new AbortController();
-    setLoading(true); setError(null);
+    setLoading(true);
+    setError(null);
     void requestJsonWithTimeout<ToolAnalyticsReport>(`/api/admin/analytics/tools?days=${days}`, {
       headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
     }).then(result => {
-      if (!controller.signal.aborted) setData(result);
+      if (!controller.signal.aborted) {
+        cacheAnalyticsReport(cacheKey, result);
+        setData(result);
+      }
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason : new Error("Request failed"));
+      if (controller.signal.aborted) return;
+      const nextError = reason instanceof Error ? reason : new Error("Request failed");
+      if (analyticsReportCache.has(cacheKey)) {
+        notify?.({ tone: "error", message: getLocalizedErrorMessage(nextError, t) });
+      } else {
+        setError(nextError);
+      }
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [token, days, reload]);
+  }, [token, days, reload, notify, t]);
+
+  const isInitialLoading = loading && !data;
+  const showSkeleton = useLoadingSkeleton(isInitialLoading);
 
   const series = data?.trend ?? [], format = new Intl.NumberFormat(locale).format;
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format;
@@ -187,23 +221,24 @@ export default function AdminToolAnalytics({ token, locale, t }: { token: string
   );
 
   return <section className="tool-analytics">
-    {topbarTarget ? createPortal(controls, topbarTarget) : controls}
-    {error ? <AdminInitialLoadError t={t} message={getLocalizedErrorMessage(error, t)} onRetry={reloadData} /> :
-      <div className="analytics-content" {...getAdminLoadingProps(loading)}>
+    {topbarTarget ? createPortal(controls, topbarTarget) : null}
+    {error && !data ? <AdminInitialLoadError t={t} message={getLocalizedErrorMessage(error, t)} onRetry={reloadData} /> :
+      <div className="analytics-content" aria-busy={loading || undefined}>
         <div className="analytics-metrics">
           {kpis.map(({ label, value, sub, Icon }) => (
-            <article className="analytics-card analytics-kpi-card" key={label}>
+            <article className="analytics-card analytics-kpi-card" key={label} {...getAdminLoadingProps(isInitialLoading, showSkeleton)}>
               <div className="analytics-kpi-head">
                 <span>{label}</span>
                 <Icon size={16} aria-hidden="true" />
               </div>
               <strong>{value}</strong>
               <small>{sub}</small>
+              <AdminSkeletonLines loading={isInitialLoading} visible={showSkeleton} compact />
             </article>
           ))}
         </div>
 
-        <section className="analytics-card analytics-breakdown-card">
+        <section className="analytics-card analytics-breakdown-card" {...getAdminLoadingProps(isInitialLoading, showSkeleton)}>
           <div className="analytics-card-head">
             <h3>{text.breakdown}</h3>
             <span className="analytics-chart-meta">{text.sum} <strong>{format(totalClicks)}</strong></span>
@@ -227,21 +262,22 @@ export default function AdminToolAnalytics({ token, locale, t }: { token: string
               </div>
             ))}
           </div>
+          <AdminSkeletonLines loading={isInitialLoading} visible={showSkeleton} compact />
         </section>
 
-        {!loading && !hasActivity ? (
+        {!isInitialLoading && !hasActivity ? (
           <AdminEmptyState title={text.none} description={text.noneHelp} />
         ) : (
           <>
             <div className="analytics-charts">
-              <Trend series={series} label={text.views} sumLabel={text.sum} peakLabel={text.peak} value={r => r.views} format={format} />
-              <Trend series={series} label={text.clicks} sumLabel={text.sum} peakLabel={text.peak} value={clicks} format={format} />
+              <Trend series={series} label={text.views} sumLabel={text.sum} peakLabel={text.peak} value={r => r.views} format={format} loading={isInitialLoading} showSkeleton={showSkeleton} />
+              <Trend series={series} label={text.clicks} sumLabel={text.sum} peakLabel={text.peak} value={clicks} format={format} loading={isInitialLoading} showSkeleton={showSkeleton} />
             </div>
 
             <div className="analytics-rankings">
               {tables.map(({ title, grouped, rows }) => {
                 const maxViews = Math.max(1, ...rows.map(r => r.views));
-                return <section className="analytics-card" key={title}>
+                return <section className="analytics-card analytics-ranking-card" key={title} {...getAdminLoadingProps(isInitialLoading, showSkeleton)}>
                   <h3>{title}</h3>
                   <div className="analytics-table"><table>
                     <thead>
@@ -275,13 +311,14 @@ export default function AdminToolAnalytics({ token, locale, t }: { token: string
                       </tr>
                     ))}</tbody>
                   </table></div>
+                  <AdminSkeletonLines loading={isInitialLoading} visible={showSkeleton} />
                 </section>;
               })}
             </div>
           </>
         )}
 
-        <details className="analytics-card analytics-daily-card">
+        <details className="analytics-card analytics-daily-card" {...getAdminLoadingProps(isInitialLoading, showSkeleton)}>
           <summary>
             <span className="analytics-daily-title">{text.daily}</span>
             <span className="analytics-daily-meta">{text.days(days)}<ChevronDown size={16} aria-hidden="true" /></span>
@@ -304,10 +341,10 @@ export default function AdminToolAnalytics({ token, locale, t }: { token: string
               </tr>
             ))}</tbody>
           </table></div>
+          <AdminSkeletonLines loading={isInitialLoading} visible={showSkeleton} compact />
         </details>
 
         <p className="analytics-note">{text.note}</p>
-        <AdminSkeletonLines loading={loading} />
       </div>}
   </section>;
 }
