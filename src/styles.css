@@ -4226,11 +4226,6 @@ html[data-theme="light"] .admin-workspace {
   font-weight: 500;
 }
 
-.admin-about-badge.is-latest {
-  border-color: var(--text);
-  color: var(--text);
-}
-
 .admin-about-history-content {
   display: grid;
   gap: 12px;
@@ -4890,11 +4885,6 @@ html[data-theme="light"] .admin-workspace {
 .admin-workspace .tool-form textarea {
   padding: 10px 12px;
   font-size: 14px;
-}
-
-.tool-form input[type="datetime-local"]::-webkit-calendar-picker-indicator,
-.article-form input[type="datetime-local"]::-webkit-calendar-picker-indicator {
-  display: none;
 }
 
 .admin-workspace .source-url-field input::placeholder,
@@ -6092,6 +6082,161 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
   font-weight: 500;
 }
 
+.admin-datetime-field {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.admin-datetime-field .submit-field-error {
+  display: block;
+  margin-top: 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.admin-datetime-popover {
+  position: fixed;
+  z-index: 3100;
+  display: grid;
+  width: min(304px, calc(100vw - 16px));
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 14%);
+  font-variant-numeric: tabular-nums;
+  animation: admin-action-menu-in 0.16s ease both;
+}
+
+.admin-datetime-popover.is-compact {
+  gap: 6px;
+  padding: 10px;
+}
+
+.admin-datetime-popover.is-compact .admin-datetime-grid {
+  grid-template-rows: auto repeat(6, 28px);
+}
+
+.admin-datetime-popover.is-compact .admin-datetime-grid .admin-datetime-day {
+  height: 28px;
+  min-height: 28px;
+}
+
+.admin-datetime-popover.is-compact .admin-datetime-time-row,
+.admin-datetime-popover.is-compact .admin-datetime-footer {
+  padding-top: 6px;
+}
+
+.admin-datetime-popover.is-compact .admin-datetime-time-row .admin-select-popover {
+  max-height: min(188px, 42vh);
+  max-height: min(188px, 42svh);
+}
+
+.admin-datetime-header,
+.admin-datetime-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-datetime-header {
+  --icon-button-size: 30px;
+  gap: 4px;
+}
+
+.admin-datetime-month {
+  flex: 1;
+  text-align: center;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.admin-datetime-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto repeat(6, 30px);
+  gap: 1px 4px;
+}
+
+.admin-datetime-grid span {
+  text-align: center;
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.admin-datetime-grid .admin-datetime-day {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 6px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 400;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.admin-datetime-day[aria-current="date"] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.admin-datetime-day.is-outside:not(.primary-button) {
+  color: var(--faint);
+}
+
+.admin-datetime-day:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.admin-datetime-time-row,
+.admin-datetime-footer {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.admin-datetime-time-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 82px auto 82px;
+  gap: 6px;
+}
+
+.admin-datetime-time-row .admin-select-trigger {
+  min-height: 34px;
+}
+
+.admin-datetime-time-row .admin-select-popover {
+  top: auto;
+  bottom: calc(100% + 6px);
+  max-height: 188px;
+}
+
+.admin-datetime-time-row .admin-select-option {
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.admin-datetime-footer button {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.admin-datetime-footer button:first-child {
+  margin-right: auto;
+}
+
 .admin-workspace textarea::-webkit-resizer {
   background: var(--surface);
 }
@@ -6558,6 +6703,21 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
 .admin-segmented-toggle.field-assist-toggle:focus-within {
   border-color: var(--faint);
   background: var(--surface);
+}
+
+.admin-workspace .field-assist-control:focus-visible:not(:disabled),
+.admin-workspace .field-assist-control:has(> button:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+}
+
+.admin-workspace .field-assist-control > button:focus-visible {
+  outline: 0;
+}
+
+.admin-workspace .admin-segmented-toggle.field-option-focus > button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
 }
 
 .source-action-row,

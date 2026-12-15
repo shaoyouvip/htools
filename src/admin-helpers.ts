@@ -210,14 +210,35 @@ export function isoToDatetimeLocal(value?: string | null) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return localDate.toISOString().slice(0, 16);
+  return localDate.toISOString().slice(0, 16).replace("T", " ");
+}
+
+export function normalizeDatetimeInput(value: string) {
+  const match = value.trim().match(
+    /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:(?:T| +)(\d{1,2}):(\d{1,2})(?::[0-5]\d)?)?$/
+  );
+  if (!match || match[1] === "0000") return "";
+  const [, year, , month, day, hour = "0", minute = "0"] = match;
+  const pad = (part: string) => part.padStart(2, "0");
+  const local = `${year}-${pad(month)}-${pad(day)} ${pad(hour)}:${pad(minute)}`;
+  // 回读本地时间，排除会被 Date 自动进位的日期和夏令时跳过的时段。
+  return isoToDatetimeLocal(local.replace(" ", "T")) === local ? local : "";
 }
 
 export function datetimeLocalToIso(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  const date = new Date(trimmed);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+  const normalized = normalizeDatetimeInput(value);
+  return normalized ? new Date(normalized.replace(" ", "T")).toISOString() : "";
+}
+
+export function resolveArticlePublishedAtForSave(
+  original: string | null | undefined,
+  value: string
+) {
+  const normalized = normalizeDatetimeInput(value);
+  if (normalized && original && normalized === isoToDatetimeLocal(original)) {
+    return original;
+  }
+  return normalized ? datetimeLocalToIso(normalized) : "";
 }
 
 export function getAdminCategoryDisplayLabel(label: string) {

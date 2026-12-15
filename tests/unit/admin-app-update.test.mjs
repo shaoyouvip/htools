@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
@@ -56,6 +57,17 @@ const [releases, route] = await Promise.all([
 after(async () => {
   delete globalThis.state;
   await Promise.all([compiledReleases.cleanup(), compiledRoute.cleanup()]);
+});
+
+test("about history only labels prereleases after the latest row moved above", async () => {
+  const [componentSource, stylesSource] = await Promise.all([
+    readFile(new URL("../../src/components/AdminAppUpdateButton.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../../src/styles.css", import.meta.url), "utf8")
+  ]);
+  assert.doesNotMatch(componentSource, /latestBadge|admin-about-badge is-latest/);
+  assert.match(componentSource, /data\.releases\.map\(\(release\) =>/);
+  assert.match(componentSource, /release\.prerelease[\s\S]*?text\.prereleaseBadge/);
+  assert.doesNotMatch(stylesSource, /\.admin-about-badge\.is-latest/);
 });
 
 test("semver comparison detects newer stable releases and ignores prereleases", () => {

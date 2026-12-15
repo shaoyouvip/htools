@@ -34,7 +34,6 @@ const aboutCopy = {
     updateAvailableToast: (version: string) => `发现新版本 ${version}。`,
     checkFailed: "暂时无法读取 GitHub 发布记录，请稍后重试。",
     noReleases: "暂无公开版本发布记录。",
-    latestBadge: "最新",
     prereleaseBadge: "预发布",
     emptyBody: "该版本未填写更新说明。",
     openRelease: "在 GitHub 查看此版本"
@@ -50,7 +49,6 @@ const aboutCopy = {
     updateAvailableToast: (version: string) => `New version ${version} is available.`,
     checkFailed: "Could not load GitHub releases right now. Please try again later.",
     noReleases: "No public releases yet.",
-    latestBadge: "Latest",
     prereleaseBadge: "Pre-release",
     emptyBody: "No release notes provided.",
     openRelease: "View release on GitHub"
@@ -253,7 +251,7 @@ export function AdminAppAboutDialog({
             </p>
           ) : (
             <div className="admin-about-history-list">
-              {data.releases.map((release, index) => {
+              {data.releases.map((release) => {
                 const isExpanded = Boolean(expandedTags[release.tagName]);
                 return (
                   <details
@@ -275,11 +273,6 @@ export function AdminAppAboutDialog({
                         size={15}
                       />
                       <strong className="admin-about-history-tag">{release.tagName}</strong>
-                      {index === 0 && !release.prerelease ? (
-                        <span className="admin-about-badge is-latest">
-                          {text.latestBadge}
-                        </span>
-                      ) : null}
                       {release.prerelease ? (
                         <span className="admin-about-badge">{text.prereleaseBadge}</span>
                       ) : null}

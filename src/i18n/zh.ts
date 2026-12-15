@@ -444,7 +444,7 @@ export const zh: Messages = {
     featuredTool: "精选工具",
     regularTool: "普通工具",
     createdAt: "收录时间",
-    createdAtHelp: "不填写则使用当前时间；填写后会按该时间显示和排序。",
+    createdAtHelp: "留空保存时使用当前时间。",
     createdAtAction: "选择时间",
     saveTool: "保存工具"
   },

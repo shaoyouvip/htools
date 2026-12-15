@@ -23,15 +23,23 @@ const sharedSource = (await readFile(new URL("../../src/shared-ui.tsx", import.m
 const fieldAssistButtonSource = (
   await readFile(new URL("../../src/components/AdminFieldAssistButton.tsx", import.meta.url), "utf8")
 ).replace(/\r\n?/g, "\n");
+const adminSelectSource = (
+  await readFile(new URL("../../src/components/AdminSelect.tsx", import.meta.url), "utf8")
+).replace(/\r\n?/g, "\n");
+const booleanToggleSource = (
+  await readFile(new URL("../../src/components/AdminBooleanSegmentedToggle.tsx", import.meta.url), "utf8")
+).replace(/\r\n?/g, "\n");
 const fieldAssistConsumers = await Promise.all([
   "../../src/components/AdminAiAction.tsx",
   "../../src/components/AdminAiDocumentImport.tsx",
+  "../../src/components/AdminDateTimeInput.tsx",
   "../../src/components/AdminGitHubMetadata.tsx",
   "../../src/components/AdminImageUploadButton.tsx"
 ].map(async (path) => (
   await readFile(new URL(path, import.meta.url), "utf8")
 ).replace(/\r\n?/g, "\n")));
 const aiActionSource = fieldAssistConsumers[0];
+const dateTimeInputSource = fieldAssistConsumers[2];
 
 function ruleFor(selector) {
   const start = styles.indexOf(selector);
@@ -403,6 +411,7 @@ test("field assistant buttons share the bordered gray hover contract", () => {
     assert.match(source, /AdminFieldAssistButton/);
   }
   assert.match(fieldAssistButtonSource, /field-assist-button/);
+  assert.match(fieldAssistButtonSource, /field-assist-control/);
   assert.match(fieldAssistButtonSource, /field-assist-button-mobile-label/);
   assert.match(fieldAssistButtonSource, /mobileLabel: string/);
   assert.match(
@@ -414,9 +423,40 @@ test("field assistant buttons share the bordered gray hover contract", () => {
     /<AdminGitHubMetadataButton[\s\S]*?mobileLabel=\{locale === "zh" \? "仓库" : "Repo"\}/
   );
   assert.match(
-    adminSource,
-    /<AdminFieldAssistButton[\s\S]*?mobileLabel=\{locale === "zh" \? "时间" : "Time"\}/
+    dateTimeInputSource,
+    /<AdminFieldAssistButton[\s\S]*?mobileLabel=\{text\.time\}/
   );
+  assert.match(
+    dateTimeInputSource,
+    /<AdminSelect focusSelectedOnOpen aria-label=\{text\.hour\}/
+  );
+  assert.match(
+    dateTimeInputSource,
+    /<AdminSelect focusSelectedOnOpen aria-label=\{text\.minute\}/
+  );
+  assert.match(dateTimeInputSource, /id=\{helpId\}>\{helpText\}<\/small>/);
+  assert.match(dateTimeInputSource, /onKeyDown=\{handlePanelKeyDown\}/);
+  assert.match(
+    dateTimeInputSource,
+    /aria-describedby=\{invalid && showError \? `\$\{helpId\} \$\{errorId\}` : helpId\}/
+  );
+  assert.match(
+    adminSelectSource,
+    /if \(!target && !focusSelectedOnOpen\) return/
+  );
+  assert.match(dateTimeInputSource, /window\.innerHeight <= 480/);
+  assert.match(dateTimeInputSource, /classList\.toggle\("is-compact", compact\)/);
+  const compactPanelRule = ruleFor(".admin-datetime-popover.is-compact {");
+  const compactGridRule = ruleFor(
+    ".admin-datetime-popover.is-compact .admin-datetime-grid {"
+  );
+  const compactMinuteListRule = ruleFor(
+    ".admin-datetime-popover.is-compact .admin-datetime-time-row .admin-select-popover {"
+  );
+  assert.match(compactPanelRule, /gap:\s*6px/);
+  assert.match(compactPanelRule, /padding:\s*10px/);
+  assert.match(compactGridRule, /repeat\(6,\s*28px\)/);
+  assert.match(compactMinuteListRule, /max-height:\s*min\(188px,\s*42svh\)/);
   assert.match(
     adminSource,
     /<AdminAiDocumentImport[\s\S]*?mobileLabel=\{locale === "zh" \? "导入" : "Import"\}/
@@ -439,6 +479,15 @@ test("field assistant buttons share the bordered gray hover contract", () => {
   const hoverRule = ruleFor(
     ".field-assist-button:hover:not(:disabled),"
   );
+  const sharedControlFocusRule = ruleFor(
+    ".admin-workspace .field-assist-control:focus-visible:not(:disabled),"
+  );
+  const nestedControlFocusRule = ruleFor(
+    ".admin-workspace .field-assist-control > button:focus-visible {"
+  );
+  const optionFocusRule = ruleFor(
+    ".admin-workspace .admin-segmented-toggle.field-option-focus > button:focus-visible {"
+  );
   assert.match(baseRule, /border-color:\s*var\(--border\)/);
   assert.match(baseRule, /background:\s*var\(--surface\)/);
   assert.match(sharedActionRule, /border:\s*1px solid var\(--border\)/);
@@ -446,6 +495,11 @@ test("field assistant buttons share the bordered gray hover contract", () => {
   assert.match(sharedActionRule, /height:\s*42px/);
   assert.match(sharedActionRule, /min-height:\s*42px/);
   assert.match(hoverRule, /border-color:\s*var\(--faint\)/);
+  assert.match(sharedControlFocusRule, /outline:\s*2px solid var\(--text\)/);
+  assert.match(sharedControlFocusRule, /outline-offset:\s*0/);
+  assert.match(nestedControlFocusRule, /outline:\s*0/);
+  assert.match(optionFocusRule, /outline:\s*2px solid var\(--text\)/);
+  assert.match(optionFocusRule, /outline-offset:\s*-3px/);
   assert.match(hoverRule, /background:\s*var\(--surface\)/);
   assert.match(
     styles,
@@ -541,6 +595,7 @@ test("tool featured status reuses the preview image field assistant toggle", () 
     /t\.form\.category[\s\S]*?admin-resource-input-row[\s\S]*?tool-featured-status-toggle field-assist-toggle/
   );
   assert.match(toolEditor, /tool-featured-status-toggle field-assist-toggle[\s\S]*?singleOption/);
+  assert.match(toolEditor, /tool-featured-status-toggle field-assist-toggle[\s\S]*?focusMode="outer"/);
   assert.match(
     toolEditor,
     /enabledIcon=\{[\s\S]*?<Star[\s\S]*?fill=\{form\.featured \? "currentColor" : "none"\}[\s\S]*?size=\{16\}/
@@ -572,7 +627,9 @@ test("admin navigation resets the shared content scroller for every section", ()
 test("admin dialogs reuse shared top actions, publish mode, footer and confirmation components", () => {
   assert.equal((adminSource.match(/<EditorTopActions/g) ?? []).length, 2);
   assert.equal((adminSource.match(/<PublishModeField/g) ?? []).length, 3);
-  assert.equal((adminSource.match(/<BooleanSegmentedToggle/g) ?? []).length, 3);
+  assert.equal((adminSource.match(/<AdminBooleanSegmentedToggle/g) ?? []).length, 3);
+  assert.match(adminSource, /from "\.\/components\/AdminBooleanSegmentedToggle"/);
+  assert.match(booleanToggleSource, /focusMode === "outer" \? "field-assist-control" : "field-option-focus"/);
   const actionTags = [
     ...(adminSource.match(/<AdminDialogActions[\s\S]*?\/>/g) ?? []),
     ...(dialogComponentSource.match(/<AdminDialogActions[\s\S]*?\/>/g) ?? [])

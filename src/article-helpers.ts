@@ -93,8 +93,7 @@ export function getArticleText(locale: Locale) {
       publishDirectLabel: "直接发布",
       publishTimeLabel: "发布时间",
       publishTimeAction: "选择时间",
-      publishTimeHelp:
-        "不填写则使用当前时间；填写后会按该时间显示和排序。",
+      publishTimeHelp: "留空发布时使用当前时间。",
       draftLabel: "存为草稿",
       statusPublished: "已发布",
       statusDraft: "草稿",
@@ -164,8 +163,7 @@ export function getArticleText(locale: Locale) {
     publishDirectLabel: "Publish now",
     publishTimeLabel: "Publish time",
     publishTimeAction: "Pick Time",
-    publishTimeHelp:
-      "Leave blank to use the current time. Fill it to display and sort by that time.",
+    publishTimeHelp: "Blank uses the current time when published.",
     draftLabel: "Save draft",
     statusPublished: "Published",
     statusDraft: "Draft",

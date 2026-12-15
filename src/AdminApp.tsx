@@ -1,6 +1,6 @@
 import AdminToolAnalytics from "./components/AdminToolAnalytics";
 import { analyticsText } from "./i18n/tool-analytics";
-import { ChartNoAxesColumn, ArrowDownUp, ArrowRightLeft, ArrowUp, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Eraser, FileText, LogOut, PanelLeft, Plus, RefreshCw, Rss, Search, Send, Settings, ShieldCheck, Star, SquarePen, Trash2, Upload, Wrench, X } from "lucide-react";
+import { ChartNoAxesColumn, ArrowDownUp, ArrowRightLeft, ArrowUp, ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Eraser, FileText, LogOut, PanelLeft, Plus, RefreshCw, Rss, Search, Send, Settings, ShieldCheck, Star, SquarePen, Trash2, Upload, Wrench, X } from "lucide-react";
 import { ChangeEvent, CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { applyAdminCategoryAction, checkLinks, createArticle, createContentSource, createTool, deleteArticle, deleteContentSource, deleteTelegramPush, deleteTool, exportBackupData, exportToolSourceData, importTools, loadAdminAiSettings, loadAdminArticle, loadAdminArticles, loadAdminAuthConfig, loadAdminCategoryConfiguration, loadAdminTools, loadContentItemArticlePreview, loadContentItems, loadContentSources, loadProxySettings, loadSiteConfiguration, loadSiteSettings, loadSourceSettings, loadTelegramMessage, loadTelegramPushRecords, loadTelegramSettings, loadTelegramSource, login, patchSiteSettings, resetFactorySettings, restoreBackupData, saveAdminAiSettings, testAdminAiModel, saveAdminCategoryIcon, saveAdminCategorySettings, saveProxySettings, saveSourceSettings, saveTelegramMessage, sendTelegramMessage, syncContentSource, updateArticle, updateArticlePublished, updateContentSource, convertContentItemToArticle, previewContentSource, updateTelegramMessage, updateTool, type AdminAuthConfig } from "./admin-api";
@@ -62,9 +62,9 @@ import AdminMarkdownEditor from "./components/AdminMarkdownEditor";
 import AdminAiAction from "./components/AdminAiAction";
 import AdminAiDocumentImport from "./components/AdminAiDocumentImport";
 import AdminDetailPlaceholder from "./components/AdminDetailPlaceholder";
-import AdminFieldAssistButton from "./components/AdminFieldAssistButton";
 import AdminImageUploadButton from "./components/AdminImageUploadButton";
 import AdminSiteIcon from "./components/AdminSiteIcon";
+import { AdminBooleanSegmentedToggle } from "./components/AdminBooleanSegmentedToggle";
 import {
   AdminConfirmDialog,
   AdminDialogActions,
@@ -76,6 +76,7 @@ import { AdminEmptyState, AdminInitialLoadError, AdminSettingsLoadError } from "
 import { AdminArticleCard, AdminCardGrid, AdminToolCard } from "./components/admin-cards";
 import { AdminTelegramPushButton } from "./components/AdminTelegramPushButton";
 import { AdminCardActionMenu } from "./components/AdminCardActionMenu";
+import { AdminDateTimeInput } from "./components/AdminDateTimeInput";
 import {
   AdminTelegramPushPanel,
   TelegramMessagePreview
@@ -162,6 +163,7 @@ import {
   normalizeForm,
   normalizeSourceUrl,
   normalizeUrlForImport,
+  resolveArticlePublishedAtForSave,
   sortCategoriesBySettings,
   type AdminView,
   type AdminSystemSettingsGroup,
@@ -531,64 +533,6 @@ function PublishModeField({
   );
 }
 
-function BooleanSegmentedToggle({
-  className = "",
-  disabled = false,
-  disabledIcon,
-  disabledLabel,
-  enabledIcon,
-  enabledLabel,
-  mobileDisabledLabel,
-  mobileEnabledLabel,
-  singleOption = false,
-  onChange,
-  value
-}: {
-  className?: string;
-  disabled?: boolean;
-  disabledIcon?: ReactNode;
-  disabledLabel: string;
-  enabledIcon?: ReactNode;
-  enabledLabel: string;
-  mobileDisabledLabel?: string;
-  mobileEnabledLabel?: string;
-  onChange: (value: boolean) => void;
-  singleOption?: boolean;
-  value: boolean;
-}) {
-  return (
-    <div
-      className={`admin-segmented-toggle ${singleOption ? "is-single" : ""} ${className}`.trim()}
-      role="group"
-    >
-      {(singleOption ? ([true] as const) : ([true, false] as const)).map((enabled) => {
-        const selected = value === enabled;
-        const optionIcon = enabled ? enabledIcon : disabledIcon;
-        const mobileOptionLabel = enabled ? mobileEnabledLabel : mobileDisabledLabel;
-        return (
-          <button aria-pressed={selected}
-            className={`admin-segmented-toggle-option ${
-              optionIcon ? "has-icon" : ""
-            } ${mobileOptionLabel ? "has-mobile-label" : ""} ${selected ? "is-active" : ""}`.trim()}
-            disabled={disabled}
-            key={String(enabled)}
-            type="button"
-            onClick={() => onChange(singleOption ? !value : enabled)}
-          >
-            {optionIcon ? <span className="field-assist-button-icon">{optionIcon}</span> : null}
-            <span className="field-assist-button-label">
-              {enabled ? enabledLabel : disabledLabel}
-            </span>
-            {mobileOptionLabel ? (
-              <span className="field-assist-button-mobile-label">{mobileOptionLabel}</span>
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function AdminApp({
   locale,
   onBackHome,
@@ -767,8 +711,6 @@ export default function AdminApp({
   const articleEditorCloseRequestRef = useRef<(() => void) | null>(null);
   const contentSourceEditorCloseRequestRef = useRef<(() => void) | null>(null);
   const contentConvertCloseRequestRef = useRef<(() => void) | null>(null);
-  const articlePublishTimeRef = useRef<HTMLInputElement>(null);
-  const toolCreatedAtRef = useRef<HTMLInputElement>(null);
   const [adminView, setAdminView] = useState<AdminView>(() => getInitialAdminView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem("htools_admin_sidebar") === "collapsed"
@@ -3676,9 +3618,12 @@ export default function AdminApp({
       const tags = parseArticleTagsInput(toolTagText);
       const rawCreatedAt = (form.createdAt ?? "").trim();
       const initialCreatedAt = editingTool ? isoToDatetimeLocal(editingTool.created_at) : "";
-      const nextCreatedAt =
-        rawCreatedAt && (!editingTool || rawCreatedAt !== initialCreatedAt)
+      const nextCreatedAt = rawCreatedAt
+        ? !editingTool || rawCreatedAt !== initialCreatedAt
           ? datetimeLocalToIso(rawCreatedAt)
+          : undefined
+        : editingTool && initialCreatedAt
+          ? new Date().toISOString()
           : undefined;
       const payload: ToolInput = {
         ...form,
@@ -3729,7 +3674,10 @@ export default function AdminApp({
         ...articleForm,
         category,
         coverImage: normalizedCoverImage,
-        publishedAt: datetimeLocalToIso(articleForm.publishedAt),
+        publishedAt: resolveArticlePublishedAtForSave(
+          editingArticle?.publishedAt ?? editingArticle?.published_at,
+          articleForm.publishedAt
+        ),
         slug: normalizeSlugInput(articleForm.slug),
         tags
       };
@@ -5834,7 +5782,7 @@ export default function AdminApp({
                   value={form.category}
                   scope="tools"
                 />
-                <BooleanSegmentedToggle
+                <AdminBooleanSegmentedToggle
                   className="tool-featured-status-toggle field-assist-toggle"
                   disabledLabel={t.form.featuredTool}
                   enabledIcon={
@@ -5844,6 +5792,7 @@ export default function AdminApp({
                     />
                   }
                   enabledLabel={t.form.featuredTool}
+                  focusMode="outer"
                   mobileEnabledLabel={locale === "zh" ? "精选" : "Featured"}
                   onChange={(nextFeatured) => {
                     setForm((current) => ({ ...current, featured: nextFeatured }));
@@ -5863,32 +5812,19 @@ export default function AdminApp({
               <div className="tool-form-field-head">
                 <label htmlFor="admin-tool-created-at">{t.form.createdAt}</label>
               </div>
-              <small className="form-field-help">{t.form.createdAtHelp}</small>
-              <div className="admin-resource-input-row has-input-aside">
-                <input
-                  id="admin-tool-created-at"
-                  ref={toolCreatedAtRef}
-                  type="datetime-local"
-                  value={form.createdAt ?? ""}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      createdAt: event.target.value
-                    }))
-                  }
-                />
-                <AdminFieldAssistButton
-                  icon={<CalendarDays size={16} />}
-                  label={t.form.createdAtAction}
-                  mobileLabel={locale === "zh" ? "时间" : "Time"}
-                  onClick={() => {
-                    const input = toolCreatedAtRef.current;
-                    if (!input) return;
-                    if (typeof input.showPicker === "function") input.showPicker();
-                    else input.focus();
-                  }}
-                />
-              </div>
+              <AdminDateTimeInput
+                actionLabel={t.form.createdAtAction}
+                helpText={t.form.createdAtHelp}
+                id="admin-tool-created-at"
+                locale={locale}
+                value={form.createdAt ?? ""}
+                onChange={(createdAt) =>
+                  setForm((current) => ({
+                    ...current,
+                    createdAt
+                  }))
+                }
+              />
             </div>
 
             <AdminGitHubMetadataCard
@@ -6124,32 +6060,19 @@ export default function AdminApp({
               <div className="tool-form-field-head">
                 <label htmlFor="admin-article-published-at">{articleText.publishTimeLabel}</label>
               </div>
-              <small className="form-field-help">{articleText.publishTimeHelp}</small>
-              <div className="admin-resource-input-row has-input-aside">
-                <input
-                  id="admin-article-published-at"
-                  ref={articlePublishTimeRef}
-                  type="datetime-local"
-                  value={articleForm.publishedAt}
-                  onChange={(event) =>
-                    setArticleForm({
-                      ...articleForm,
-                      publishedAt: event.target.value
-                    })
-                  }
-                />
-                <AdminFieldAssistButton
-                  icon={<CalendarDays size={16} />}
-                  label={articleText.publishTimeAction}
-                  mobileLabel={locale === "zh" ? "时间" : "Time"}
-                  onClick={() => {
-                    const input = articlePublishTimeRef.current;
-                    if (!input) return;
-                    if (typeof input.showPicker === "function") input.showPicker();
-                    else input.focus();
-                  }}
-                />
-              </div>
+              <AdminDateTimeInput
+                actionLabel={articleText.publishTimeAction}
+                helpText={articleText.publishTimeHelp}
+                id="admin-article-published-at"
+                locale={locale}
+                value={articleForm.publishedAt}
+                onChange={(publishedAt) =>
+                  setArticleForm({
+                    ...articleForm,
+                    publishedAt
+                  })
+                }
+              />
             </div>
 
             <AdminMarkdownEditor
@@ -6232,7 +6155,7 @@ export default function AdminApp({
           }
         >
           <EditorTopActions>
-            <BooleanSegmentedToggle
+            <AdminBooleanSegmentedToggle
               className="content-source-status-toggle"
               disabledLabel={contentText.disabledLabel}
               enabledLabel={contentText.enabledLabel}
@@ -10837,7 +10760,7 @@ function AdminLinkCheckPanel({
 
           <div className="source-mode-row" aria-label={maintenanceText.sourceMode}>
             <span>{maintenanceText.sourceMode}</span>
-            <BooleanSegmentedToggle
+            <AdminBooleanSegmentedToggle
               enabledLabel={maintenanceText.sourceModeSkip}
               disabledLabel={maintenanceText.sourceModeUpsert}
               value={sourceMode === "skip"}

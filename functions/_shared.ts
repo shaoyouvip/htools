@@ -1860,6 +1860,53 @@ export function validateToolPayload(payload: ToolPayload) {
   };
 }
 
+const STRICT_DATE_INPUT_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ]+(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i;
+
+function normalizeStrictDateString(value: string, fieldName: string) {
+  const match = value.match(STRICT_DATE_INPUT_PATTERN);
+  if (!match) {
+    throw new InvalidRequestError(`${fieldName} must be a valid date.`);
+  }
+
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, timezone] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = hourText === undefined ? 0 : Number(hourText);
+  const minute = minuteText === undefined ? 0 : Number(minuteText);
+  const second = secondText === undefined ? 0 : Number(secondText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthLengths = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  if (
+    year === 0 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > monthLengths[month - 1] ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    throw new InvalidRequestError(`${fieldName} must be a valid date.`);
+  }
+
+  if (timezone && timezone.toUpperCase() !== "Z") {
+    const zoneMatch = timezone.match(/^[+-](\d{2}):?(\d{2})$/);
+    if (!zoneMatch || Number(zoneMatch[1]) > 23 || Number(zoneMatch[2]) > 59) {
+      throw new InvalidRequestError(`${fieldName} must be a valid date.`);
+    }
+  }
+
+  const normalized = value.replace(/[T ]+/, "T").replace(/z$/i, "Z");
+  const parsed = new Date(hourText !== undefined && !timezone ? `${normalized}Z` : normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new InvalidRequestError(`${fieldName} must be a valid date.`);
+  }
+  return parsed.toISOString();
+}
+
 export function parseOptionalToolCreatedAt(payload: ToolPayload) {
   const raw =
     typeof payload.createdAt === "string"
@@ -1868,11 +1915,7 @@ export function parseOptionalToolCreatedAt(payload: ToolPayload) {
         ? payload.created_at.trim()
         : "";
   if (!raw) return undefined;
-  const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new InvalidRequestError("createdAt must be a valid date.");
-  }
-  return parsed.toISOString();
+  return normalizeStrictDateString(raw, "createdAt");
 }
 
 export function validateArticlePayload(payload: ArticlePayload) {
@@ -2778,13 +2821,7 @@ function readOptionalDateString(value: unknown, fieldName: string) {
     return null;
   }
 
-  const timestamp = Date.parse(trimmed);
-
-  if (!Number.isFinite(timestamp)) {
-    throw new InvalidRequestError(`${fieldName} must be a valid date.`);
-  }
-
-  return new Date(timestamp).toISOString();
+  return normalizeStrictDateString(trimmed, fieldName);
 }
 
 function parseArticleTagString(value: string) {

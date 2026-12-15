@@ -454,7 +454,7 @@ export const en: Messages = {
     featuredTool: "Featured tool",
     regularTool: "Regular tool",
     createdAt: "Listed time",
-    createdAtHelp: "Leave blank to use the current time. Fill it to display and sort by that time.",
+    createdAtHelp: "Blank uses the current time when saving.",
     createdAtAction: "Pick Time",
     saveTool: "Save Tool"
   },

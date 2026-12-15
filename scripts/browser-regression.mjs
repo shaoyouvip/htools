@@ -1486,6 +1486,239 @@ async function installCriticalFlowHelpers(client) {
       click(option);
     };
 
+    const checkDateTimeInput = async (form, id) => {
+      const input = form.querySelector(id);
+      if (input?.type !== "text" || input.placeholder !== "2026-07-02 19:40" || input.value) {
+        throw new Error("时间输入框没有显示空值示例 " + id);
+      }
+      const field = input.closest(".admin-datetime-field");
+      const trigger = field.querySelector(".field-assist-button");
+      const help = field.querySelector('[id="' + input.id + '-help"]');
+      if (!help || !visible(help) || !input.getAttribute("aria-describedby")?.split(" ").includes(help.id)) {
+        throw new Error("时间输入框没有关联可见的格式提示 " + id);
+      }
+      input.focus();
+      setValue(input, "2026-02-30 18:30");
+      input.blur();
+      const dateTimeError = await waitFor(
+        () => !input.checkValidity() && field.querySelector('[role="alert"]'),
+        "无效日期提示"
+      );
+      if (!input.getAttribute("aria-describedby")?.split(" ").includes(dateTimeError.id)) {
+        throw new Error(
+          "无效日期提示没有关联输入框：" +
+          (input.getAttribute("aria-describedby") || "(empty)") +
+          " / " + (dateTimeError.id || "(empty)")
+        );
+      }
+      input.focus();
+      setValue(input, "2026/10/8 9:5");
+      input.blur();
+      await waitFor(() => input.value === "2026-10-08 09:05" && input.checkValidity(), "时间格式归一化");
+      setValue(input, "2026-05-01 18:30");
+      input.blur();
+      await waitFor(() => input.value === "2026-05-01 18:30", "六周月份输入");
+      const dialogBody = field.closest(".dialog-body");
+      trigger.scrollIntoView({ block: "center", inline: "center" });
+      const scrollTopBefore = dialogBody.scrollTop;
+      const getPanel = () => document.getElementById(input.id + "-picker");
+      trigger.click();
+      const panel = await waitFor(getPanel, "日期面板");
+      await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+      if (Math.abs(dialogBody.scrollTop - scrollTopBefore) > 1) {
+        throw new Error("打开时间面板导致编辑弹窗滚动跳动 " + id);
+      }
+      const rect = panel.getBoundingClientRect();
+      if (
+        rect.top < 0 ||
+        rect.bottom > window.innerHeight + 1 ||
+        rect.left < 0 ||
+        rect.right > window.innerWidth + 1 ||
+        panel.scrollWidth > panel.clientWidth + 1
+      ) {
+        throw new Error("时间面板超出视口或被裁切 " + id);
+      }
+      await waitFor(() => panel.querySelector('[aria-label="2026-05-31"]'), "六周月份");
+      if (panel.querySelectorAll(".admin-datetime-day").length !== 42 ||
+          panel.querySelectorAll(".admin-datetime-day:not(.is-outside)").length !== 31) {
+        throw new Error("日历没有显示固定 42 格与完整的当月日期。");
+      }
+      const sixWeekHeight = panel.getBoundingClientRect().height;
+      panel.querySelector(".admin-datetime-header button:nth-child(2)").click();
+      await waitFor(() => panel.querySelectorAll(".admin-datetime-day:not(.is-outside)").length === 30, "切换到上个月");
+      const fiveWeekHeight = panel.getBoundingClientRect().height;
+      if (Math.abs(sixWeekHeight - fiveWeekHeight) > 1) {
+        throw new Error("切换月份时日历高度发生变化: " + sixWeekHeight + " -> " + fiveWeekHeight);
+      }
+      panel.querySelector(".admin-datetime-header button:nth-child(4)").click();
+      await waitFor(() => panel.querySelectorAll(".admin-datetime-day:not(.is-outside)").length === 31, "切回六周月份");
+      const day = await waitFor(() => panel.querySelector('[aria-label="2026-05-31"]'), "六周月份日期");
+      day.click();
+      const selectors = panel.querySelectorAll(".admin-select");
+      for (const [index, time] of ["14", "58"].entries()) {
+        const select = selectors[index];
+        select.querySelector(".admin-select-trigger").click();
+        const option = await waitFor(() => select.querySelector('.admin-select-option[data-value="' + time + '"]'), "选择时分");
+        option.click();
+        await waitFor(() => !select.querySelector('[role="listbox"]'), "收起时分选项");
+      }
+      await waitFor(() => input.value === "2026-05-31 14:58", "时间回填");
+      panel.querySelector(".admin-datetime-footer .primary-button").click();
+      await waitFor(() => !panel.isConnected, "确认时间");
+
+      const dispatchKeyboard = (key) => document.body.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key
+      }));
+      dispatchKeyboard("Enter");
+      trigger.focus();
+      trigger.click();
+      const keyboardPanel = await waitFor(getPanel, "键盘打开日期面板");
+      const keyboardDay = keyboardPanel.querySelector(".admin-datetime-day[tabindex='0']");
+      if (!keyboardDay?.matches('[aria-label="2026-05-31"]') || document.activeElement !== keyboardDay) {
+        throw new Error("键盘打开日期面板后没有把焦点放到当前选中日期。");
+      }
+      keyboardDay.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "ArrowLeft"
+      }));
+      await waitFor(() => document.activeElement.getAttribute("aria-label") === "2026-05-30", "日期方向键移动焦点");
+      const timeTriggers = keyboardPanel.querySelectorAll(
+        ".admin-datetime-time-row .admin-select-trigger"
+      );
+      const hourSelectTrigger = timeTriggers[0];
+      const minuteSelectTrigger = timeTriggers[1];
+      keyboardDay.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab"
+      }));
+      await sleep(100);
+      if (document.activeElement !== hourSelectTrigger || !keyboardPanel.isConnected) {
+        throw new Error(
+          "Tab 进入小时选择失败：" +
+          (document.activeElement?.outerHTML || "(none)") +
+          " / panel=" + keyboardPanel.isConnected
+        );
+      }
+      hourSelectTrigger.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab"
+      }));
+      await waitFor(
+        () => document.activeElement === minuteSelectTrigger && keyboardPanel.isConnected,
+        "Tab 进入分钟选择"
+      );
+      const minuteSelect = keyboardPanel.querySelector(".admin-datetime-time-row .admin-select:last-child");
+      click(minuteSelect.querySelector(".admin-select-trigger"));
+      await waitFor(() => minuteSelect.querySelector('[role="listbox"]'), "键盘关闭时分选项");
+      dispatchKeyboard("Escape");
+      await waitFor(() => !minuteSelect.querySelector('[role="listbox"]') && !!getPanel(), "第一个 Esc 只关闭时分选项");
+      dispatchKeyboard("Escape");
+      await waitFor(() => !getPanel() && !!form.isConnected, "第二个 Esc 只关闭日期面板");
+
+      trigger.focus();
+      trigger.click();
+      const exitPanel = await waitFor(getPanel, "重新打开日期面板");
+      const doneButton = exitPanel.querySelector(".admin-datetime-footer .primary-button");
+      doneButton.focus();
+      doneButton.dispatchEvent(new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Tab"
+      }));
+      await waitFor(
+        () => !getPanel() && document.activeElement && !field.contains(document.activeElement),
+        "Tab 离开日期面板"
+      );
+    };
+
+    const checkCompactDateTimeInput = async (form, id) => {
+      const input = form.querySelector(id);
+      if (input?.type !== "text" || input.value) {
+        throw new Error("矮屏时间检查需要空的时间输入框 " + id);
+      }
+      const field = input.closest(".admin-datetime-field");
+      const trigger = field?.querySelector(".field-assist-button");
+      const dialogBody = field?.closest(".dialog-body");
+      if (!field || !trigger || !dialogBody) {
+        throw new Error("矮屏时间输入框结构不完整 " + id);
+      }
+
+      trigger.scrollIntoView({ block: "center", inline: "center" });
+      await sleep(160);
+      const dialogScrollTop = dialogBody.scrollTop;
+      trigger.click();
+      const panel = await waitFor(
+        () => document.getElementById(input.id + "-picker"),
+        "矮屏日期面板"
+      );
+      await waitFor(() => panel.classList.contains("is-compact"), "矮屏日期面板全高模式");
+      await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+
+      if (Math.abs(dialogBody.scrollTop - dialogScrollTop) > 1) {
+        throw new Error("矮屏打开日期面板时编辑弹窗发生了滚动跳动 " + id);
+      }
+
+      const panelRect = panel.getBoundingClientRect();
+      if (
+        panelRect.top < 0 ||
+        panelRect.bottom > window.innerHeight + 1 ||
+        panelRect.left < 0 ||
+        panelRect.right > window.innerWidth + 1
+      ) {
+        throw new Error("矮屏日期面板超出视口 " + id);
+      }
+
+      const minuteSelect = panel.querySelector(
+        ".admin-datetime-time-row .admin-select:last-child"
+      );
+      const minuteTrigger = minuteSelect?.querySelector(".admin-select-trigger");
+      if (!minuteSelect || !minuteTrigger) {
+        throw new Error("矮屏日期面板缺少分钟选择 " + id);
+      }
+      minuteTrigger.scrollIntoView({ block: "center", inline: "nearest" });
+      click(minuteTrigger);
+      const minuteList = await waitFor(
+        () => minuteSelect.querySelector('[role="listbox"]'),
+        "矮屏分钟下拉"
+      );
+      minuteList.scrollTop = minuteList.scrollHeight;
+      await sleep(80);
+
+      const option58 = minuteList.querySelector('[data-value="58"]');
+      if (!option58) throw new Error("矮屏分钟下拉缺少 58 分钟选项 " + id);
+      const visiblePanelRect = panel.getBoundingClientRect();
+      const listRect = minuteList.getBoundingClientRect();
+      const optionRect = option58.getBoundingClientRect();
+      const optionCenterX = optionRect.left + optionRect.width / 2;
+      const optionCenterY = optionRect.top + optionRect.height / 2;
+
+      if (
+        listRect.top < visiblePanelRect.top - 1 ||
+        listRect.bottom > visiblePanelRect.bottom + 1 ||
+        optionRect.top < visiblePanelRect.top - 1 ||
+        optionRect.bottom > visiblePanelRect.bottom + 1
+      ) {
+        throw new Error(
+          "矮屏分钟下拉仍被日期面板裁切：" +
+          JSON.stringify({ panel: visiblePanelRect.toJSON(), list: listRect.toJSON(), option: optionRect.toJSON() })
+        );
+      }
+      if (!option58.contains(document.elementFromPoint(optionCenterX, optionCenterY))) {
+        throw new Error("矮屏分钟 58 的中心点仍无法点击 " + id);
+      }
+
+      click(option58);
+      await waitFor(() => input.value.endsWith(":58"), "矮屏分钟选择回填");
+      click(panel.querySelector(".admin-datetime-footer .primary-button"));
+      await waitFor(() => !panel.isConnected, "关闭矮屏日期面板");
+      return true;
+    };
+
     async function toggleToolSidebar(workspace, toggle, collapsed, reverse = false) {
       const grid = await waitFor(() => workspace.querySelector(".admin-tool-grid:has(> .admin-tool-card:not(.admin-resource-card-skeleton))"), "已加载的工具卡片网格");
       const scroller = grid.parentElement, card = grid.firstElementChild;
@@ -1637,6 +1870,78 @@ async function installCriticalFlowHelpers(client) {
         if (featured.getAttribute("aria-pressed") !== pressed) throw new Error("取消确认不应改变工具的精选状态。");
         return true;
       },
+      async inspectAboutHistoryBadges() {
+        sessionStorage.setItem("htools_admin_app_update_v1", JSON.stringify({
+          cachedAt: Date.now(),
+          data: {
+            repository: "shaoyouvip/htools",
+            releases: [
+              {
+                tagName: "v1.0.36",
+                name: "v1.0.36",
+                publishedAt: "2026-12-15T08:05:00Z",
+                url: "https://github.com/shaoyouvip/htools/releases/tag/v1.0.36",
+                prerelease: false,
+                body: ""
+              },
+              {
+                tagName: "v1.0.35",
+                name: "v1.0.35",
+                publishedAt: "2026-12-14T10:00:00Z",
+                url: "https://github.com/shaoyouvip/htools/releases/tag/v1.0.35",
+                prerelease: false,
+                body: ""
+              },
+              {
+                tagName: "v1.1.0-beta.1",
+                name: "v1.1.0-beta.1",
+                publishedAt: "2026-12-13T10:00:00Z",
+                url: "https://github.com/shaoyouvip/htools/releases/tag/v1.1.0-beta.1",
+                prerelease: true,
+                body: ""
+              }
+            ]
+          }
+        }));
+        const aboutButton = await waitFor(
+          () => Array.from(document.querySelectorAll("button.icon-button")).find(
+            (button) => button.getAttribute("aria-label") === "关于" && visible(button)
+          ),
+          "about button"
+        );
+        click(aboutButton);
+        const dialog = await waitFor(
+          () => document.querySelector(".admin-about-dialog"),
+          "about dialog"
+        );
+        const historyItems = await waitFor(
+          () => {
+            const items = Array.from(dialog.querySelectorAll(".admin-about-history-item"));
+            return items.length === 3 ? items : null;
+          },
+          "about release history"
+        );
+        const latestLabels = dialog.querySelectorAll(".admin-about-latest-label");
+        if (
+          latestLabels.length !== 1 ||
+          latestLabels[0].textContent?.trim() !== "最新版本"
+        ) {
+          throw new Error("关于弹窗应在顶部单独显示一次“最新版本”。");
+        }
+        if (
+          historyItems[0].querySelector(".admin-about-badge") ||
+          historyItems[1].querySelector(".admin-about-badge") ||
+          historyItems[0].textContent?.includes("最新")
+        ) {
+          throw new Error("历史版本列表不应再重复标记最新版本。");
+        }
+        if (historyItems[2].querySelector(".admin-about-badge")?.textContent?.trim() !== "预发布") {
+          throw new Error("历史版本仍应保留预发布标记。");
+        }
+        await closeDialog();
+        sessionStorage.removeItem("htools_admin_app_update_v1");
+        return true;
+      },
       async inspectShortSidebar({ scope, expectScroll }) {
         const isPublic = scope === "public";
         const toggle = await waitFor(() => document.querySelector(isPublic ? ".mobile-menu-button" : ".admin-sidebar-toggle"), "手机导航开关");
@@ -1699,6 +2004,19 @@ async function installCriticalFlowHelpers(client) {
         }
         return true;
       },
+      async openToolEditor() {
+        const createButton = await waitFor(
+          () => document.querySelector(".admin-topbar .admin-create-button:not(:disabled)"),
+          "tool create button"
+        );
+        click(createButton);
+        const form = await waitFor(() => document.querySelector("#admin-tool-editor-form"), "tool editor");
+        return Boolean(form);
+      },
+      async closeActiveEditor() {
+        await closeDialog();
+        return true;
+      },
       async createTool({ name, description, url }) {
         const createButton = await waitFor(
           () => document.querySelector(".admin-topbar .admin-create-button:not(:disabled)"),
@@ -1713,6 +2031,7 @@ async function installCriticalFlowHelpers(client) {
         // handleSaveTool 又补了必填校验。不选分类的话保存会被挡下、表单不关闭,
         // 这里就会卡在下面那个 "tool save" 上超时 —— 不是保存慢,是压根没提交成功。
         await selectFirstCategory(form);
+        await checkDateTimeInput(form, "#admin-tool-created-at");
         await sleep(100);
         form.requestSubmit();
         await waitFor(() => !document.querySelector("#admin-tool-editor-form"), "tool save");
@@ -1723,11 +2042,54 @@ async function installCriticalFlowHelpers(client) {
         const menu = await openCardMenu(name);
         click(menu.querySelector('button[role="menuitem"]:not(.danger)'));
         const form = await waitFor(() => document.querySelector("#admin-tool-editor-form"), "tool editor");
+        if (form.querySelector("#admin-tool-created-at").value !== "2026-05-31 14:58") {
+          throw new Error("重新编辑时收录时间不一致");
+        }
         setValue(form.querySelector(".admin-resource-textarea-field textarea"), description);
         await sleep(100);
         form.requestSubmit();
         await waitFor(() => !document.querySelector("#admin-tool-editor-form"), "tool update");
         await waitFor(() => text(card(name)?.querySelector(".admin-tool-description")) === description, "updated tool description");
+        return true;
+      },
+      async clearToolCreatedAt({ name }) {
+        const menu = await openCardMenu(name);
+        click(menu.querySelector('button[role="menuitem"]:not(.danger)'));
+        const form = await waitFor(() => document.querySelector("#admin-tool-editor-form"), "tool editor before clear");
+        const input = form.querySelector("#admin-tool-created-at");
+        if (input.value !== "2026-05-31 14:58") {
+          throw new Error("清空前收录时间不一致");
+        }
+        input.closest(".admin-datetime-field")
+          .querySelector(".field-assist-button")
+          .click();
+        const panel = await waitFor(
+          () => document.getElementById("admin-tool-created-at-picker"),
+          "tool date panel before clear"
+        );
+        click(panel.querySelector(".admin-datetime-footer .ghost-button"));
+        await waitFor(() => !input.value && !panel.isConnected, "clear tool created time");
+        form.requestSubmit();
+        await waitFor(() => !document.querySelector("#admin-tool-editor-form"), "tool clear update");
+
+        const reopenedMenu = await openCardMenu(name);
+        click(reopenedMenu.querySelector('button[role="menuitem"]:not(.danger)'));
+        const reopenedForm = await waitFor(
+          () => document.querySelector("#admin-tool-editor-form"),
+          "tool editor after clear"
+        );
+        const reopenedInput = reopenedForm.querySelector("#admin-tool-created-at");
+        const clearedTime = new Date(reopenedInput.value.replace(" ", "T")).getTime();
+        if (
+          !reopenedInput.value ||
+          reopenedInput.value === "2026-05-31 14:58" ||
+          !Number.isFinite(clearedTime) ||
+          Math.abs(Date.now() - clearedTime) > 5 * 60 * 1000
+        ) {
+          throw new Error("清空收录时间后没有使用当前时间：" + reopenedInput.value);
+        }
+        click(reopenedForm.closest(".dialog-panel").querySelector(".dialog-header .icon-button"));
+        await waitFor(() => !document.querySelector("#admin-tool-editor-form"), "close cleared tool editor");
         return true;
       },
       async inspectCustomPushFieldAssistants({ mediaUrl, projectUrl }) {
@@ -2492,6 +2854,7 @@ async function installCriticalFlowHelpers(client) {
           () => modes[modes.length - 1]?.getAttribute("aria-pressed") === "true",
           "article draft mode"
         );
+        await checkDateTimeInput(form, "#admin-article-published-at");
         await sleep(100);
         form.requestSubmit();
         await waitFor(() => !document.querySelector("#admin-article-editor-form"), "article save", 20000);
@@ -2508,6 +2871,7 @@ async function installCriticalFlowHelpers(client) {
           () => document.querySelector("#admin-article-content")?.closest(".dialog-panel"),
           "article editor height"
         );
+        await waitFor(() => dialog.querySelector("#admin-article-published-at")?.value === "2026-05-31 14:58", "文章发布时间回显");
         const importButton = dialog.querySelector(".admin-markdown-mode-row .admin-ai-action-button");
         const modeButtons = dialog.querySelectorAll(".admin-markdown-editor-mode button");
         const summary = dialog.querySelector(".admin-resource-textarea-field textarea");
@@ -2543,6 +2907,87 @@ async function installCriticalFlowHelpers(client) {
         }
         await closeDialog();
         return { height: previewHeight };
+      },
+      async preserveArticlePublishedSeconds({ title, publishedAt }) {
+        const headers = {
+          Authorization: "Bearer " + localStorage.getItem("htools_token")
+        };
+        const listResponse = await fetch(
+          "/api/admin/articles?q=" + encodeURIComponent(title) + "&limit=10",
+          { headers }
+        );
+        const listData = await listResponse.json();
+        if (!listResponse.ok) throw new Error(listData.error || "Unable to find article.");
+        const summary = listData.articles?.find((article) => article.title === title);
+        if (!summary?.id) throw new Error("Article to preserve seconds was not found.");
+
+        const articleResponse = await fetch(
+          "/api/admin/articles/" + encodeURIComponent(summary.id),
+          { headers }
+        );
+        const articleData = await articleResponse.json();
+        if (!articleResponse.ok) throw new Error(articleData.error || "Unable to load article.");
+        const article = articleData.article;
+        const updateResponse = await fetch(
+          "/api/admin/articles/" + encodeURIComponent(summary.id),
+          {
+            method: "PUT",
+            headers: {
+              ...headers,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              title: article.title,
+              summary: article.summary,
+              slug: article.slug,
+              content: article.content,
+              coverImage: article.coverImage,
+              category: article.category,
+              tags: article.tags,
+              published: article.published,
+              publishedAt
+            })
+          }
+        );
+        const updateData = await updateResponse.json();
+        if (!updateResponse.ok) throw new Error(updateData.error || "Unable to set article seconds.");
+
+        const menu = await openCardMenu(title);
+        click(menu.querySelector('button[role="menuitem"]:not(.danger)'));
+        const form = await waitFor(
+          () => document.querySelector("#admin-article-editor-form"),
+          "article editor before preserving seconds"
+        );
+        await waitFor(
+          () => form.querySelector("#admin-article-published-at")?.value === "2026-05-31 14:58",
+          "article minute display before preserving seconds"
+        );
+        setValue(
+          form.querySelector(".admin-resource-textarea-field textarea"),
+          "Regression article summary with preserved seconds"
+        );
+        form.requestSubmit();
+        await waitFor(
+          () => !document.querySelector("#admin-article-editor-form"),
+          "article save while preserving seconds",
+          20000
+        );
+
+        const verifyResponse = await fetch(
+          "/api/admin/articles/" + encodeURIComponent(summary.id),
+          { headers }
+        );
+        const verifyData = await verifyResponse.json();
+        if (!verifyResponse.ok) throw new Error(verifyData.error || "Unable to verify article seconds.");
+        const savedPublishedAt =
+          verifyData.article?.publishedAt ?? verifyData.article?.published_at;
+        if (savedPublishedAt !== publishedAt) {
+          throw new Error(
+            "Article changed an untouched publication timestamp: " +
+            savedPublishedAt + " / " + publishedAt
+          );
+        }
+        return true;
       },
       async publishArticle({ title }) {
         const item = await waitForCard(title);
@@ -3344,6 +3789,7 @@ async function installCriticalFlowHelpers(client) {
         );
         const footer = dialog.querySelector(".dialog-footer");
         if (!visible(footer)) throw new Error("Mobile dialog footer is not visible.");
+        await checkDateTimeInput(dialog.querySelector("#admin-tool-editor-form"), "#admin-tool-created-at");
         if (document.documentElement.scrollWidth > window.innerWidth + 2) {
           throw new Error("Mobile tool dialog causes horizontal overflow.");
         }
@@ -3353,6 +3799,20 @@ async function installCriticalFlowHelpers(client) {
           key: "Escape"
         }));
         await waitFor(() => !document.querySelector(".dialog-panel"), "mobile dialog close");
+        return true;
+      },
+      async inspectCompactDateTimeInput() {
+        const createButton = await waitFor(
+          () => document.querySelector(".admin-topbar .admin-create-button:not(:disabled)"),
+          "compact datetime create button"
+        );
+        click(createButton);
+        const form = await waitFor(
+          () => document.querySelector("#admin-tool-editor-form"),
+          "compact datetime tool editor"
+        );
+        await checkCompactDateTimeInput(form, "#admin-tool-created-at");
+        await closeDialog();
         return true;
       },
       async inspectMobileEnglishFieldAssistants({ formSelector, minimum, prepareGitHub = false }) {
@@ -3516,6 +3976,123 @@ async function runCriticalBrowserAction(client, action, payload = {}) {
   );
 }
 
+async function pressTab(client, shiftKey = false) {
+  const event = {
+    code: "Tab",
+    key: "Tab",
+    modifiers: shiftKey ? 8 : 0,
+    nativeVirtualKeyCode: 9,
+    windowsVirtualKeyCode: 9
+  };
+
+  await client.send("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
+  await client.send("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+}
+
+async function focusPreviousControl(client, targetSelector) {
+  return evaluate(
+    client,
+    `(() => {
+      const target = document.querySelector(${JSON.stringify(targetSelector)});
+      if (!target) return { error: "missing target" };
+      const scope = target.closest("form") ?? target.closest(".dialog-panel");
+      if (!scope) return { error: "missing focus scope" };
+      const focusables = Array.from(scope.querySelectorAll(
+        "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"
+      )).filter((element) =>
+        element.tabIndex >= 0 &&
+        element.getAttribute("aria-hidden") !== "true" &&
+        element.getClientRects().length > 0
+      );
+      const index = focusables.indexOf(target);
+      if (index < 0) return { error: "target is not focusable" };
+      const previous = focusables[index - 1];
+      if (!previous) return { error: "missing previous control" };
+      previous.focus();
+      return { previous: previous.outerHTML };
+    })()`
+  );
+}
+
+async function inspectFieldAssistFocusContract(client) {
+  await runCriticalBrowserAction(client, "openToolEditor");
+
+  const singleSelector = "#admin-tool-editor-form button.field-assist-control:not(:disabled)";
+  const singlePreparation = await focusPreviousControl(client, singleSelector);
+  if (singlePreparation?.error) throw new Error(`单按钮焦点准备失败：${singlePreparation.error}`);
+  await pressTab(client);
+  await wait(50);
+  const single = await evaluate(
+    client,
+    `(() => {
+      const element = document.querySelector(${JSON.stringify(singleSelector)});
+      if (!element || document.activeElement !== element || !element.matches(":focus-visible")) {
+        return { error: "single control was not focused by Tab" };
+      }
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        outlineColor: style.outlineColor,
+        outlineOffset: style.outlineOffset,
+        outlineStyle: style.outlineStyle,
+        outlineWidth: style.outlineWidth,
+        height: rect.height
+      };
+    })()`
+  );
+  if (single?.error) throw new Error(`单按钮焦点检查失败：${single.error}`);
+
+  const toggleSelector = "#admin-tool-editor-form .field-assist-toggle.field-assist-control > button:not(:disabled)";
+  const togglePreparation = await focusPreviousControl(client, toggleSelector);
+  if (togglePreparation?.error) throw new Error(`切换控件焦点准备失败：${togglePreparation.error}`);
+  await pressTab(client);
+  await wait(50);
+  const toggle = await evaluate(
+    client,
+    `(() => {
+      const button = document.querySelector(${JSON.stringify(toggleSelector)});
+      const wrapper = button?.closest(".field-assist-control");
+      if (!button || !wrapper || document.activeElement !== button) {
+        return { error: "toggle control was not focused by Tab" };
+      }
+      const wrapperStyle = getComputedStyle(wrapper);
+      const buttonStyle = getComputedStyle(button);
+      const rect = wrapper.getBoundingClientRect();
+      return {
+        innerOutlineStyle: buttonStyle.outlineStyle,
+        innerOutlineWidth: buttonStyle.outlineWidth,
+        outlineColor: wrapperStyle.outlineColor,
+        outlineOffset: wrapperStyle.outlineOffset,
+        outlineStyle: wrapperStyle.outlineStyle,
+        outlineWidth: wrapperStyle.outlineWidth,
+        height: rect.height
+      };
+    })()`
+  );
+  if (toggle?.error) throw new Error(`切换控件焦点检查失败：${toggle.error}`);
+
+  await runCriticalBrowserAction(client, "closeActiveEditor");
+
+  const outlineKeys = ["outlineColor", "outlineOffset", "outlineStyle", "outlineWidth"];
+  for (const key of outlineKeys) {
+    if (single[key] !== toggle[key]) {
+      throw new Error(`字段辅助控件焦点不一致：${key} ${single[key]} / ${toggle[key]}`);
+    }
+  }
+  if (
+    single.outlineStyle === "none" ||
+    single.outlineWidth === "0px" ||
+    single.outlineOffset !== "0px" ||
+    Math.abs(single.height - 42) > 1 ||
+    Math.abs(toggle.height - 42) > 1 ||
+    toggle.innerOutlineStyle !== "none" && toggle.innerOutlineWidth !== "0px"
+  ) {
+    throw new Error("字段辅助控件焦点轮廓或尺寸不正确：" + JSON.stringify({ single, toggle }));
+  }
+
+  return true;
+}
+
 async function openCriticalFlowRoute(client, origin, path) {
   await navigate(client, new URL(path, origin).href);
   await waitForPageSettled(client, 15000);
@@ -3601,6 +4178,9 @@ async function runCriticalFlows(options) {
       }
       await runCriticalBrowserAction(client, "restoreAdminIdentityCard");
     });
+    await runStep("关于历史版本不重复标记最新", () =>
+      runCriticalBrowserAction(client, "inspectAboutHistoryBadges")
+    );
     await openCriticalFlowRoute(client, server.origin, "/admin/push");
     await runStep("自定义推送字段辅助与预览图", () =>
       runCriticalBrowserAction(client, "inspectCustomPushFieldAssistants", {
@@ -3641,6 +4221,7 @@ async function runCriticalFlows(options) {
       })
     );
     await openCriticalFlowRoute(client, server.origin, "/admin/tools");
+    await runStep("字段辅助控件焦点统一", () => inspectFieldAssistFocusContract(client));
     await runStep("新增工具", () => runCriticalBrowserAction(client, "createTool", {
       name: "Regression Tool",
       description: "Regression tool initial description",
@@ -3649,6 +4230,9 @@ async function runCriticalFlows(options) {
     await runStep("编辑工具", () => runCriticalBrowserAction(client, "editTool", {
       name: "Regression Tool",
       description: "Regression tool updated description"
+    }));
+    await runStep("清空工具收录时间", () => runCriticalBrowserAction(client, "clearToolCreatedAt", {
+      name: "Regression Tool"
     }));
     await runStep("桌面浅色消息预览加载态", () =>
       runCriticalBrowserAction(client, "inspectQuickLoading", {
@@ -3704,6 +4288,12 @@ async function runCriticalFlows(options) {
       content: '# Regression Article\n\nBrowser regression article body.\n\n```html\n<script src="https://example.com/example.js"></script>\n<style>.example { color: red; }</style>\n```\n\n<script>window.__htoolsUnsafeMarkdown = true</script>',
       category: "Regression"
     }));
+    await runStep("文章未改发布时间保留秒", () =>
+      runCriticalBrowserAction(client, "preserveArticlePublishedSeconds", {
+        title: "Regression Article",
+        publishedAt: "2026-05-31T06:58:42.000Z"
+      })
+    );
     let articleEditorPreviewHeight = 0;
     await runStep("文章编辑与浏览同高，HTML 代码保留且危险标签被清除", async () => {
       const result = await runCriticalBrowserAction(client, "inspectArticleEditorPreviewHeight", {
@@ -3877,6 +4467,16 @@ async function runCriticalFlows(options) {
     );
     await openCriticalFlowRoute(client, server.origin, "/admin/tools");
     await runStep("矮屏手机侧栏的导航和底部操作", () => checkShortSidebar("admin"));
+    await runStep("矮屏时间选择面板", async () => {
+      for (const viewport of [
+        { width: 667, height: 375, mobile: true },
+        { width: 419, height: 400, mobile: true }
+      ]) {
+        await setViewport(client, viewport);
+        await runCriticalBrowserAction(client, "inspectCompactDateTimeInput");
+      }
+    });
+    await setViewport(client, REGRESSION_VIEWPORTS[3]);
     await runStep("手机端工具弹窗", () =>
       runCriticalBrowserAction(client, "mobileToolDialog")
     );

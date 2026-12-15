@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState
 } from "react";
@@ -23,6 +24,7 @@ export function AdminSelect<T extends string = string>({
   "aria-labelledby": ariaLabelledBy,
   className = "",
   disabled = false,
+  focusSelectedOnOpen = false,
   id,
   onChange,
   options,
@@ -33,6 +35,7 @@ export function AdminSelect<T extends string = string>({
   "aria-labelledby"?: string;
   className?: string;
   disabled?: boolean;
+  focusSelectedOnOpen?: boolean;
   id?: string;
   onChange: (value: T) => void;
   options: readonly AdminSelectOption<T>[];
@@ -74,11 +77,26 @@ export function AdminSelect<T extends string = string>({
   }, [disabled, open]);
 
   useEffect(() => {
-    if (!open || !focusTargetRef.current) return;
+    if (!open) return;
+    function handleEscape(event: KeyboardEvent) {
+      if (event.type !== "keydown" || event.key !== "Escape" || event.isComposing) return;
+      if (event.target !== document.body && !isInside(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+    }
+    document.addEventListener("keydown", handleEscape, true);
+    return () => document.removeEventListener("keydown", handleEscape, true);
+  }, [open, closeMenu, isInside]);
+
+  useLayoutEffect(() => {
+    const list = popoverRef.current;
+    if (!open || !list) return;
     const target = focusTargetRef.current;
     focusTargetRef.current = null;
+    if (!target && !focusSelectedOnOpen) return;
     const items = Array.from(
-      popoverRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? []
+      list.querySelectorAll<HTMLButtonElement>('[role="option"]')
     );
     if (items.length === 0) return;
 
@@ -89,8 +107,12 @@ export function AdminSelect<T extends string = string>({
           ? items[items.length - 1]
           : items.find((item) => item.getAttribute("aria-selected") === "true") ??
             items[0];
-    targetItem?.focus();
-  }, [open]);
+    if (target) {
+      targetItem.focus();
+    } else {
+      targetItem.scrollIntoView({ block: "center" });
+    }
+  }, [open, focusSelectedOnOpen]);
 
   function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (disabled) return;
@@ -102,6 +124,7 @@ export function AdminSelect<T extends string = string>({
     }
     if (event.key === "Escape" && open) {
       event.preventDefault();
+      event.stopPropagation();
       closeMenu(true);
     }
   }
@@ -111,9 +134,9 @@ export function AdminSelect<T extends string = string>({
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]')
     );
     if (items.length === 0) return;
-    const currentIndex = items.indexOf(
-      document.activeElement as HTMLButtonElement
-    );
+    const currentIndex = document.activeElement === event.currentTarget
+      ? items.findIndex((item) => item.getAttribute("aria-selected") === "true")
+      : items.indexOf(document.activeElement as HTMLButtonElement);
 
     if (event.key === "Escape") {
       event.preventDefault();
@@ -195,10 +218,13 @@ export function AdminSelect<T extends string = string>({
 
       {open ? (
         <div
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
           className="admin-select-popover"
           id={listboxId}
           ref={popoverRef}
           role="listbox"
+          tabIndex={-1}
           onKeyDown={handleListboxKeyDown}
         >
           {options.map((option) => {

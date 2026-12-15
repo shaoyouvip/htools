@@ -51,7 +51,23 @@ test("article helpers sit beside their fields and explanatory text precedes inpu
   assert.doesNotMatch(editor, /articleText\.categoryPlaceholder/);
   assert.match(
     editor,
-    /articleText\.publishTimeLabel[\s\S]*?articleText\.publishTimeHelp[\s\S]*?id="admin-article-published-at"[\s\S]*?articleText\.publishTimeAction/
+    /articleText\.publishTimeLabel[\s\S]*?<AdminDateTimeInput[\s\S]*?actionLabel=\{articleText\.publishTimeAction\}[\s\S]*?helpText=\{articleText\.publishTimeHelp\}[\s\S]*?id="admin-article-published-at"/
   );
-  assert.match(editor, /\.showPicker\(\)/);
+  assert.match(
+    helperSource,
+    /publishTimeHelp: "留空发布时使用当前时间。"/
+  );
+  assert.match(
+    helperSource,
+    /publishTimeHelp: "Blank uses the current time when published\."/
+  );
+  assert.match(
+    adminSource,
+    /<AdminDateTimeInput[\s\S]*?helpText=\{t\.form\.createdAtHelp\}/
+  );
+  assert.doesNotMatch(editor, /type="datetime-local"|\.showPicker\(\)/);
+  assert.match(
+    adminSource,
+    /publishedAt:\s*resolveArticlePublishedAtForSave\(\s*editingArticle\?\.publishedAt \?\? editingArticle\?\.published_at,\s*articleForm\.publishedAt\s*\)/
+  );
 });

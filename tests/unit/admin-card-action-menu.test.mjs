@@ -117,20 +117,31 @@ test("五类后台菜单共享展示组件并继续使用原公共 Hook", async 
 });
 
 const adminAst = parseTypeScript("AdminApp.tsx", adminSource);
-const toggle = adminAst.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "BooleanSegmentedToggle");
+const toggleSource = await readFile(
+  new URL("../../src/components/AdminBooleanSegmentedToggle.tsx", import.meta.url),
+  "utf8"
+);
+const { AdminBooleanSegmentedToggle } = await importTsx(
+  toggleSource,
+  "AdminBooleanSegmentedToggle.tsx"
+);
 let importModeField;
 function findImportMode(node) {
-  if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(adminAst) === "BooleanSegmentedToggle" && node.getText(adminAst).includes("maintenanceText.sourceModeSkip")) {
+  if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(adminAst) === "AdminBooleanSegmentedToggle" && node.getText(adminAst).includes("maintenanceText.sourceModeSkip")) {
     importModeField = node;
   }
   node.forEachChild(findImportMode);
 }
 findImportMode(adminAst);
-assert.ok(toggle && importModeField, "导入方式应引用现有 BooleanSegmentedToggle");
-const { renderImportMode } = await importTsx(
-  `${toggle.getText(adminAst)}\nexport function renderImportMode(sourceMode, setSourceMode, maintenanceText) { return (${importModeField.getText(adminAst)}); }`,
-  "ImportMode.tsx"
-);
+assert.ok(importModeField, "导入方式应引用公共 AdminBooleanSegmentedToggle");
+assert.match(importModeField.getText(adminAst), /disabledLabel=\{maintenanceText\.sourceModeUpsert\}/);
+const renderImportMode = (sourceMode, setSourceMode, maintenanceText) =>
+  createElement(AdminBooleanSegmentedToggle, {
+    enabledLabel: maintenanceText.sourceModeSkip,
+    disabledLabel: maintenanceText.sourceModeUpsert,
+    value: sourceMode === "skip",
+    onChange: (skip) => setSourceMode(skip ? "skip" : "upsert")
+  });
 
 test("导入分段保留跳过在前、覆盖在后，并写回原有 mode", () => {
   const modes = [];
