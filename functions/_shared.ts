@@ -515,13 +515,32 @@ const DEFAULT_ADMIN_CATEGORY_SETTINGS: AdminCategorySettings = {
   push: [],
   content: []
 };
+type SchemaInitializationLock = { startedAt: number };
+const SCHEMA_INITIALIZATION_LOCK_LEASE_MS = 90_000;
+const SCHEMA_INITIALIZATION_POLL_MS = 50;
 const initializedDatabases = new WeakSet<D1Database>();
-const databaseInitializationPromises = new WeakMap<D1Database, Promise<void>>();
+const databaseInitializationLocks = new WeakMap<D1Database, SchemaInitializationLock>();
 const initializedTelegramMessageDatabases = new WeakSet<D1Database>();
-const telegramMessageInitializationPromises = new WeakMap<D1Database, Promise<void>>();
+const telegramMessageInitializationLocks = new WeakMap<D1Database, SchemaInitializationLock>();
 const DATABASE_SCHEMA_VERSION_KEY = "database_schema_version";
+const DATABASE_STORAGE_PLAN_KEY = "database_storage_plan";
 // Increment this whenever SCHEMA_STATEMENTS or compatibility column upgrades change.
 const DATABASE_SCHEMA_VERSION = 19;
+export type DatabaseStoragePlan = "free" | "paid";
+export type DatabaseSchemaState =
+  | "ready"
+  | "needs-initialization"
+  | "needs-upgrade"
+  | "incompatible";
+type DatabaseSchemaVersionStatus = {
+  currentVersion: number;
+  targetVersion: number;
+  state: DatabaseSchemaState;
+};
+export type DatabaseSchemaStatus = DatabaseSchemaVersionStatus & {
+  databaseSize: number | null;
+  storagePlan: DatabaseStoragePlan;
+};
 const TELEGRAM_MESSAGE_COLUMNS = `id, resource_type, resource_id, custom_title,
   resource_data, category,
   chat_id, target_ref, message_id, message_markdown, media_enabled, media_url,
@@ -875,6 +894,7 @@ type ApiErrorCode =
   | "CONFLICT"
   | "RATE_LIMITED"
   | "SERVER_ERROR"
+  | "DATABASE_UPGRADE_REQUIRED"
   | "INVALID_PASSWORD"
   | "PASSWORD_UNCHANGED"
   | "TURNSTILE_CONFIG_ERROR"
@@ -1383,30 +1403,182 @@ export async function getDatabase(env: Env) {
     throw new Error(DATABASE_NOT_BOUND_MESSAGE);
   }
 
-  await ensureDatabaseSchema(env.DB);
+  await ensureDatabaseAccess(env.DB);
   return env.DB;
 }
 
+async function ensureInitializedOnce(
+  initialized: WeakSet<D1Database>,
+  locks: WeakMap<D1Database, SchemaInitializationLock>,
+  db: D1Database,
+  initialize: () => Promise<void>
+) {
+  while (!initialized.has(db)) {
+    const lock = locks.get(db);
+    if (!lock) {
+      const currentLock = { startedAt: Date.now() };
+      locks.set(db, currentLock);
+      try {
+        await initialize();
+        initialized.add(db);
+      } finally {
+        if (locks.get(db) === currentLock) {
+          locks.delete(db);
+        }
+      }
+      return;
+    }
+
+    if (Date.now() - lock.startedAt >= SCHEMA_INITIALIZATION_LOCK_LEASE_MS) {
+      if (locks.get(db) === lock) {
+        locks.delete(db);
+      }
+      continue;
+    }
+
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, SCHEMA_INITIALIZATION_POLL_MS);
+    });
+  }
+}
+
+async function ensureDatabaseAccess(db: D1Database) {
+  await ensureInitializedOnce(
+    initializedDatabases,
+    databaseInitializationLocks,
+    db,
+    async () => {
+      const status = await readDatabaseSchemaStatus(db);
+      if (status.state === "needs-initialization") {
+        await initializeDatabaseSchema(db);
+      }
+    }
+  );
+}
+
+export async function getDatabaseSchemaStatus(
+  env: Env
+): Promise<DatabaseSchemaStatus> {
+  const db = requireDatabase(env);
+  const [status, databaseSize, storagePlan] = await Promise.all([
+    readDatabaseSchemaStatus(db),
+    readDatabaseSize(db),
+    readDatabaseStoragePlan(db)
+  ]);
+  return { ...status, databaseSize, storagePlan };
+}
+
+export async function requireDatabaseVersion(
+  env: Env,
+  minimumVersion: number
+) {
+  const db = await getDatabase(env);
+  const status = await readDatabaseSchemaStatus(db);
+
+  if (status.currentVersion >= minimumVersion) {
+    return null;
+  }
+
+  return jsonError(
+    "Database upgrade is required for this feature.",
+    "DATABASE_UPGRADE_REQUIRED",
+    {
+      status: 503,
+      headers: { "Cache-Control": "no-store" }
+    }
+  );
+}
+
+export async function migrateDatabaseSchema(
+  env: Env
+): Promise<DatabaseSchemaStatus> {
+  const db = requireDatabase(env);
+  const status = await migrateDatabase(db);
+  const [databaseSize, storagePlan] = await Promise.all([
+    readDatabaseSize(db),
+    readDatabaseStoragePlan(db)
+  ]);
+  return { ...status, databaseSize, storagePlan };
+}
+
+// 供本地迁移测试和脚本显式调用；运行中的页面请求不再走这里。
 export async function ensureDatabaseSchema(db: D1Database) {
-  if (initializedDatabases.has(db)) {
-    return;
+  await migrateDatabase(db);
+}
+
+async function migrateDatabase(
+  db: D1Database
+): Promise<DatabaseSchemaVersionStatus> {
+  const before = await readDatabaseSchemaStatus(db);
+
+  if (before.state === "incompatible") {
+    throw new ConflictError("Database schema is newer than this application.");
   }
 
-  const pending = databaseInitializationPromises.get(db);
-  if (pending) {
-    await pending;
-    return;
+  if (before.state === "ready") {
+    return before;
   }
 
-  const initialization = initializeDatabaseSchema(db);
-  databaseInitializationPromises.set(db, initialization);
+  await initializeDatabaseSchema(db);
+  initializedDatabases.add(db);
 
+  const after = await readDatabaseSchemaStatus(db);
+  if (after.state !== "ready") {
+    throw new Error("Database schema upgrade did not complete.");
+  }
+
+  return after;
+}
+
+export async function saveDatabaseStoragePlan(
+  env: Env,
+  value: unknown
+): Promise<DatabaseStoragePlan> {
+  const plan = value === "paid" ? "paid" : value === "free" ? "free" : null;
+  if (!plan) {
+    throw new InvalidRequestError("storagePlan must be free or paid.");
+  }
+
+  const db = await getDatabase(env);
+  await db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at)
+     VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+  ).bind(DATABASE_STORAGE_PLAN_KEY, plan).run();
+  return plan;
+}
+
+async function readDatabaseStoragePlan(
+  db: D1Database
+): Promise<DatabaseStoragePlan> {
   try {
-    await initialization;
-    initializedDatabases.add(db);
-  } finally {
-    databaseInitializationPromises.delete(db);
+    const row = await db.prepare("SELECT value FROM app_settings WHERE key = ?")
+      .bind(DATABASE_STORAGE_PLAN_KEY)
+      .first<{ value: string }>();
+    return row?.value === "paid" ? "paid" : "free";
+  } catch {
+    return "free";
   }
+}
+
+async function readDatabaseSize(db: D1Database) {
+  try {
+    const result = await db.prepare("SELECT 1").run();
+    const meta = result.meta as { size_after?: unknown };
+    return typeof meta.size_after === "number" && Number.isFinite(meta.size_after)
+      ? meta.size_after
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function requireDatabase(env: Env) {
+  if (!env.DB) {
+    throw new Error(DATABASE_NOT_BOUND_MESSAGE);
+  }
+
+  return env.DB;
 }
 
 const ADMIN_TURNSTILE_ENABLED_KEY = "admin_turnstile_enabled";
@@ -1551,6 +1723,54 @@ async function readDatabaseSchemaVersion(db: D1Database) {
     }
     throw error;
   }
+}
+
+async function readDatabaseSchemaStatus(
+  db: D1Database
+): Promise<DatabaseSchemaVersionStatus> {
+  const currentVersion = await readDatabaseSchemaVersion(db);
+
+  if (currentVersion === DATABASE_SCHEMA_VERSION) {
+    return {
+      currentVersion,
+      targetVersion: DATABASE_SCHEMA_VERSION,
+      state: "ready"
+    };
+  }
+
+  if (currentVersion > DATABASE_SCHEMA_VERSION) {
+    return {
+      currentVersion,
+      targetVersion: DATABASE_SCHEMA_VERSION,
+      state: "incompatible"
+    };
+  }
+
+  if (currentVersion > 0 || (await databaseHasApplicationTables(db))) {
+    return {
+      currentVersion,
+      targetVersion: DATABASE_SCHEMA_VERSION,
+      state: "needs-upgrade"
+    };
+  }
+
+  return {
+    currentVersion: 0,
+    targetVersion: DATABASE_SCHEMA_VERSION,
+    state: "needs-initialization"
+  };
+}
+
+async function databaseHasApplicationTables(db: D1Database) {
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS total
+     FROM sqlite_master
+     WHERE type = 'table'
+       AND name NOT GLOB 'sqlite_*'
+       AND name NOT GLOB '_cf_*'`
+  ).first<{ total: number }>();
+
+  return Number(row?.total ?? 0) > 0;
 }
 
 async function ensureToolColumns(db: D1Database) {
@@ -1869,20 +2089,12 @@ async function removeLegacySourceUpdateColumns(db: D1Database) {
 }
 
 export async function ensureTelegramMessageSchema(db: D1Database) {
-  if (initializedTelegramMessageDatabases.has(db)) return;
-
-  const existingPromise = telegramMessageInitializationPromises.get(db);
-  if (existingPromise) return existingPromise;
-
-  const initializationPromise = initializeTelegramMessageSchema(db);
-  telegramMessageInitializationPromises.set(db, initializationPromise);
-
-  try {
-    await initializationPromise;
-    initializedTelegramMessageDatabases.add(db);
-  } finally {
-    telegramMessageInitializationPromises.delete(db);
-  }
+  await ensureInitializedOnce(
+    initializedTelegramMessageDatabases,
+    telegramMessageInitializationLocks,
+    db,
+    () => initializeTelegramMessageSchema(db)
+  );
 }
 
 async function initializeTelegramMessageSchema(db: D1Database) {

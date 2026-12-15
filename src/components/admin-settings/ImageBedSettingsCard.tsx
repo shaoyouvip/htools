@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { loadImageBedSettings, saveImageBedSettings } from "../../admin-api";
 import { getLocalizedErrorMessage } from "../../site-helpers";
 import { AdminSettingsLoadError } from "../AdminPanelStates";
+import { AdminSelect } from "../AdminSelect";
 import {
   AdminSkeletonLines,
   getAdminLoadingProps
@@ -210,56 +211,56 @@ export function ImageBedSettingsCard({
                 value={form.baseUrl}
               />
             </label>
-            <label className="source-url-field">
-              {maintenanceText.imageBedChannelLabel}
-              <select
-                disabled={saving}
-                onChange={(event) => setForm({
-                  ...form,
-                  uploadChannel: event.target.value as ImageBedUploadChannel
-                })}
-                value={form.uploadChannel}
-              >
-                {IMAGE_BED_UPLOAD_CHANNELS.map((channel) => (
-                  <option key={channel} value={channel}>{getChannelLabel(channel)}</option>
-                ))}
-              </select>
-            </label>
-            <label className="source-url-field">
-              {maintenanceText.imageBedChannelNameLabel}
-              <input
-                disabled={saving}
-                maxLength={80}
-                onChange={(event) => setForm({ ...form, channelName: event.target.value })}
-                placeholder={maintenanceText.imageBedChannelNamePlaceholder}
-                value={form.channelName}
-              />
-            </label>
-            <label className="source-url-field">
-              {maintenanceText.imageBedNameTypeLabel}
-              <select
-                disabled={saving}
-                onChange={(event) => setForm({
-                  ...form,
-                  uploadNameType: event.target.value as ImageBedUploadNameType
-                })}
-                value={form.uploadNameType}
-              >
-                {IMAGE_BED_UPLOAD_NAME_TYPES.map((type) => (
-                  <option key={type} value={type}>{getUploadNameTypeLabel(type)}</option>
-                ))}
-              </select>
-            </label>
-            <label className="source-url-field">
-              {maintenanceText.imageBedFolderLabel}
-              <input
-                disabled={saving}
-                maxLength={200}
-                onChange={(event) => setForm({ ...form, uploadFolder: event.target.value })}
-                placeholder={maintenanceText.imageBedFolderPlaceholder}
-                value={form.uploadFolder}
-              />
-            </label>
+            <div className="settings-grid">
+              <label className="source-url-field">
+                {maintenanceText.imageBedChannelNameLabel}
+                <input
+                  disabled={saving}
+                  maxLength={80}
+                  onChange={(event) => setForm({ ...form, channelName: event.target.value })}
+                  placeholder={maintenanceText.imageBedChannelNamePlaceholder}
+                  value={form.channelName}
+                />
+              </label>
+              <label className="source-url-field">
+                {maintenanceText.imageBedFolderLabel}
+                <input
+                  disabled={saving}
+                  maxLength={200}
+                  onChange={(event) => setForm({ ...form, uploadFolder: event.target.value })}
+                  placeholder={maintenanceText.imageBedFolderPlaceholder}
+                  value={form.uploadFolder}
+                />
+              </label>
+            </div>
+            <div className="settings-grid">
+              <div className="source-url-field">
+                <span>{maintenanceText.imageBedChannelLabel}</span>
+                <AdminSelect
+                  aria-label={maintenanceText.imageBedChannelLabel}
+                  disabled={saving}
+                  options={IMAGE_BED_UPLOAD_CHANNELS.map((channel) => ({
+                    value: channel,
+                    label: getChannelLabel(channel)
+                  }))}
+                  value={form.uploadChannel}
+                  onChange={(uploadChannel) => setForm({ ...form, uploadChannel })}
+                />
+              </div>
+              <div className="source-url-field">
+                <span>{maintenanceText.imageBedNameTypeLabel}</span>
+                <AdminSelect
+                  aria-label={maintenanceText.imageBedNameTypeLabel}
+                  disabled={saving}
+                  options={IMAGE_BED_UPLOAD_NAME_TYPES.map((type) => ({
+                    value: type,
+                    label: getUploadNameTypeLabel(type)
+                  }))}
+                  value={form.uploadNameType}
+                  onChange={(uploadNameType) => setForm({ ...form, uploadNameType })}
+                />
+              </div>
+            </div>
             <div className="source-public-actions">
               <button className="ghost-button" disabled={saving || !dirty} type="submit">
                 {maintenanceText.imageBedSave}

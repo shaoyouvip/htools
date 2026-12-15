@@ -90,22 +90,33 @@ export function TurnstileSettingsCard({
           title={maintenanceText.turnstileTitle}
         />
       ) : (
-        <div className="source-card-heading">
-          <h3>{maintenanceText.turnstileTitle}</h3>
-          <SettingsStatusBadge
-            ariaDescribedBy="turnstile-settings-description"
-            disabled={saving || !settings?.available}
-            disabledLabel={settings?.available
-              ? maintenanceText.turnstileDisabled
-              : maintenanceText.serviceUnavailable}
-            enabled={settings?.enabled ?? false}
-            enabledLabel={maintenanceText.turnstileEnabled}
-            onChange={() => void toggleEnabled()}
-          />
-          <p id="turnstile-settings-description">{maintenanceText.turnstileDescription}</p>
-        </div>
+        <>
+          <div className="source-card-heading">
+            <h3>{maintenanceText.turnstileTitle}</h3>
+            <SettingsStatusBadge
+              ariaDescribedBy="turnstile-settings-description"
+              disabled={saving || !settings?.available}
+              disabledLabel={settings?.available
+                ? maintenanceText.turnstileDisabled
+                : maintenanceText.serviceUnavailable}
+              enabled={settings?.enabled ?? false}
+              enabledLabel={maintenanceText.turnstileEnabled}
+              onChange={() => void toggleEnabled()}
+            />
+            <p id="turnstile-settings-description">{maintenanceText.turnstileDescription}</p>
+          </div>
+          <label className="source-url-field">
+            <span>{maintenanceText.turnstileSiteKeyLabel}</span>
+            <input
+              aria-describedby="turnstile-settings-description"
+              readOnly
+              type="text"
+              value={settings?.siteKey || maintenanceText.turnstileSiteKeyUnconfigured}
+            />
+          </label>
+        </>
       )}
-      <AdminSkeletonLines loading={loading && !loadError} visible={showSkeleton} compact />
+      <AdminSkeletonLines loading={loading && !loadError} visible={showSkeleton} />
     </article>
   );
 }

@@ -30,6 +30,8 @@ import type {
   ContentSource,
   ContentSourceInput,
   ContentSyncResponse,
+  DatabaseSchemaStatus,
+  DatabaseStoragePlan,
   FactoryResetResponse,
   FeedPreview,
   GitHubSettings,
@@ -195,6 +197,10 @@ type SiteSettingsResponse = {
 type AdminSecuritySettingsResponse = {
   settings: AdminSecuritySettings;
   token?: string;
+};
+
+type DatabaseSchemaResponse = {
+  database: DatabaseSchemaStatus;
 };
 
 type TelegramSettingsResponse = {
@@ -958,6 +964,28 @@ export async function saveAdminAiSettings(
   });
 }
 
+export async function testAdminAiModel(
+  model: AdminAiSettings["model"],
+  token: string
+): Promise<{ ok: true; model: AdminAiSettings["model"]; latencyMs: number }> {
+  return requestJsonWithTimeout<{
+    ok: true;
+    model: AdminAiSettings["model"];
+    latencyMs: number;
+  }>(
+    "/api/admin/ai-settings/test",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ model })
+    },
+    { timeoutMs: 65_000 }
+  );
+}
+
 export async function loadImageBedSettings(
   token: string,
   options: { signal?: AbortSignal; timeoutMs?: number } = {}
@@ -1148,6 +1176,58 @@ export async function resetFactorySettings(token: string): Promise<FactoryResetR
   });
 
   return readJson<FactoryResetResponse>(response);
+}
+
+export async function loadDatabaseSchemaStatus(
+  token: string,
+  options: { signal?: AbortSignal } = {}
+): Promise<DatabaseSchemaStatus> {
+  const data = await requestJsonWithTimeout<DatabaseSchemaResponse>(
+    "/api/admin/database/status",
+    {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      signal: options.signal
+    }
+  );
+  return data.database;
+}
+
+export async function migrateDatabaseSchema(
+  token: string
+): Promise<DatabaseSchemaStatus> {
+  const data = await requestJsonWithTimeout<DatabaseSchemaResponse>(
+    "/api/admin/database/migrate",
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`
+      }
+    },
+    { timeoutMs: 90_000 }
+  );
+  return data.database;
+}
+
+export async function saveDatabaseStoragePlan(
+  plan: DatabaseStoragePlan,
+  token: string
+): Promise<DatabaseStoragePlan> {
+  const data = await requestJsonWithTimeout<{ plan: DatabaseStoragePlan }>(
+    "/api/admin/database/storage-plan",
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ plan })
+    }
+  );
+  return data.plan;
 }
 
 export async function loadAdminSecuritySettings(

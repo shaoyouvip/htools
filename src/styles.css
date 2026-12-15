@@ -5956,6 +5956,142 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
   line-height: 1.4;
 }
 
+.source-public-card:has(.admin-select.is-open) {
+  z-index: 40;
+}
+
+.admin-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-select.is-open {
+  z-index: 120;
+}
+
+.admin-select-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: 0;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.admin-select-trigger:not(:disabled):hover {
+  border-color: var(--faint);
+}
+
+.admin-select.is-open .admin-select-trigger,
+.admin-select-trigger:focus-visible {
+  border-color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.admin-select-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.admin-select-value {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-select-arrow {
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 0.16s ease;
+}
+
+.admin-select.is-open .admin-select-arrow {
+  transform: rotate(180deg);
+}
+
+.admin-select-popover {
+  position: absolute;
+  z-index: 120;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 6px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 14%);
+  animation: admin-action-menu-in 0.16s ease both;
+}
+
+.admin-select-option {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-select-option > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-select-option svg {
+  flex: 0 0 auto;
+}
+
+.admin-select-option:hover,
+.admin-select-option:focus-visible,
+.admin-select-option.is-selected,
+.admin-workspace .admin-select-option.is-touch-pressing:not(:disabled) {
+  border-color: transparent;
+  background: var(--admin-borderless-hover-bg);
+  outline: 0;
+}
+
+.admin-select-option.is-selected {
+  font-weight: 500;
+}
+
 .admin-workspace textarea::-webkit-resizer {
   background: var(--surface);
 }
@@ -6700,6 +6836,162 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
   gap: 18px;
 }
 
+.admin-system-settings .database-maintenance-card {
+  gap: 16px;
+}
+
+.database-version-banner {
+  display: flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 10px 8px 16px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.database-version-banner > span {
+  min-width: 0;
+}
+
+.admin-system-settings .database-version-banner .database-upgrade-trigger {
+  height: 32px;
+  min-height: 32px;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.admin-system-settings .database-maintenance-card .database-storage-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.database-storage-heading {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.database-storage-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.database-storage-heading h3,
+.database-storage-heading p {
+  margin: 0;
+}
+
+.database-storage-heading p {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.database-plan-select {
+  width: 172px;
+  flex: 0 0 172px;
+}
+
+.database-plan-select > span {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.database-storage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.database-storage-stat {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 15px 16px;
+}
+
+.database-storage-stat span,
+.database-storage-progress-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.database-storage-stat strong {
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.database-storage-progress {
+  display: grid;
+  gap: 8px;
+}
+
+.database-storage-progress-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.database-storage-progress-value {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.database-storage-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border-soft);
+}
+
+.database-storage-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text);
+  transition: width 180ms ease;
+}
+
+@media (max-width: 640px) {
+  .database-storage-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .database-plan-select {
+    width: 100%;
+    flex-basis: auto;
+  }
+
+  .database-storage-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-system-settings .source-public-card > div:first-of-type {
   gap: 10px;
 }
@@ -6761,53 +7053,11 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
   gap: 18px;
 }
 
-.integration-settings-stack,
-.integration-settings-proxy,
-.security-settings-stack,
-.security-settings-backup {
-  display: contents;
-}
-
 @media (min-width: 1281px) {
-  .system-settings-group-panel[aria-labelledby="system-settings-tab-services"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-  }
-
-  .integration-settings-stack {
-    display: grid;
-    grid-column: 1;
-    grid-row: 1;
-    align-content: start;
-    gap: 18px;
-  }
-
-  .integration-settings-proxy {
-    display: grid;
-    grid-column: 2;
-    grid-row: 1;
-    align-content: start;
-    gap: 18px;
-  }
-
+  .system-settings-group-panel[aria-labelledby="system-settings-tab-services"],
   .system-settings-group-panel[aria-labelledby="system-settings-tab-management"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-  }
-
-  .security-settings-stack {
-    display: grid;
-    grid-column: 1;
-    grid-row: 1;
-    align-content: start;
-    gap: 18px;
-  }
-
-  .security-settings-backup {
-    display: grid;
-    grid-column: 2;
-    grid-row: 1;
-    align-content: start;
   }
 }
 
@@ -7806,7 +8056,8 @@ html[data-theme="dark"] .telegram-message-count .is-invalid {
 .github-settings-heading {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 12px;
+  gap: 10px 12px;
+  margin-bottom: 4px;
 }
 
 .github-settings-heading p {
@@ -7897,21 +8148,6 @@ html[data-theme="dark"] .admin-workspace .link-check-table th {
   .system-settings-group-panel .source-public-card {
     grid-column: 1;
     grid-row: auto;
-  }
-
-  .system-settings-group-panel[aria-labelledby="system-settings-tab-management"]
-    .admin-security-card {
-    order: 1;
-  }
-
-  .system-settings-group-panel[aria-labelledby="system-settings-tab-management"]
-    .backup-restore-card {
-    order: 2;
-  }
-
-  .system-settings-group-panel[aria-labelledby="system-settings-tab-management"]
-    .factory-reset-card {
-    order: 3;
   }
 }
 

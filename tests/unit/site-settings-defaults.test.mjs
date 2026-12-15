@@ -21,7 +21,8 @@ const i18nStub = stub(`
       conflict: p + "冲突",
       rateLimited: p + "请求过多",
       invalidRequest: p + "请求无效",
-      serverError: p + "服务器错误"
+      serverError: p + "服务器错误",
+      databaseUpgradeRequired: p + "数据库需要升级"
     },
     home: {
       footerDescription: p + "页脚描述",
@@ -636,6 +637,22 @@ test("business error codes and mapped English messages differ per locale", () =>
   assert.equal(
     siteHelpers.getLocalizedErrorMessage(errorWith({ code: "INVALID_PASSWORD" }), translations.en),
     "Incorrect password."
+  );
+  assert.equal(
+    siteHelpers.getLocalizedErrorMessage(errorWith({ code: "AI_LANGUAGE_MISMATCH" }), translations.zh),
+    "Workers AI 返回了与页面语言不一致的内容，请重试。"
+  );
+  assert.equal(
+    siteHelpers.getLocalizedErrorMessage(errorWith({ code: "AI_LANGUAGE_MISMATCH" }), translations.en),
+    "Workers AI returned content in a different language. Try again."
+  );
+  assert.equal(
+    siteHelpers.getLocalizedErrorMessage(errorWith({ code: "DATABASE_UPGRADE_REQUIRED" }), translations.zh),
+    "ZH数据库需要升级"
+  );
+  assert.equal(
+    siteHelpers.getLocalizedErrorMessage(errorWith({ code: "DATABASE_UPGRADE_REQUIRED" }), translations.en),
+    "EN数据库需要升级"
   );
   assert.equal(
     siteHelpers.getLocalizedErrorMessage(errorWith({ code: "TURNSTILE_REQUIRED" }), translations.zh),

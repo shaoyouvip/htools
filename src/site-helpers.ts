@@ -1007,6 +1007,7 @@ export function getLocalizedErrorMessage(
   }
 
   const businessCodeMessages: Record<string, string> = {
+    DATABASE_UPGRADE_REQUIRED: t.errors.databaseUpgradeRequired,
     CATEGORY_ICONS_CAPACITY: isChinese
       ? "分类图标容量已满，请恢复部分图标为默认，或简化 SVG 代码。"
       : "Category icon capacity is full. Restore some icons to default or simplify the SVG code.",
@@ -1097,6 +1098,9 @@ export function getLocalizedErrorMessage(
     AI_REQUEST_FAILED: isChinese
       ? "Workers AI 请求失败，请稍后重试。"
       : "Workers AI request failed. Try again shortly.",
+    AI_LANGUAGE_MISMATCH: isChinese
+      ? "Workers AI 返回了与页面语言不一致的内容，请重试。"
+      : "Workers AI returned content in a different language. Try again.",
     AI_DOCUMENT_UNSUPPORTED: isChinese
       ? "请选择支持的文档或图片格式。"
       : "Choose a supported document or image format.",

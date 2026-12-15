@@ -3,13 +3,14 @@ import { analyticsText } from "./i18n/tool-analytics";
 import { ChartNoAxesColumn, ArrowDownUp, ArrowRightLeft, ArrowUp, ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Eraser, FileText, LogOut, PanelLeft, Plus, RefreshCw, Rss, Search, Send, Settings, ShieldCheck, Star, SquarePen, Trash2, Upload, Wrench, X } from "lucide-react";
 import { ChangeEvent, CSSProperties, FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { applyAdminCategoryAction, checkLinks, createArticle, createContentSource, createTool, deleteArticle, deleteContentSource, deleteTelegramPush, deleteTool, exportBackupData, exportToolSourceData, importTools, loadAdminAiSettings, loadAdminArticle, loadAdminArticles, loadAdminAuthConfig, loadAdminCategoryConfiguration, loadAdminTools, loadContentItemArticlePreview, loadContentItems, loadContentSources, loadProxySettings, loadSiteConfiguration, loadSiteSettings, loadSourceSettings, loadTelegramMessage, loadTelegramPushRecords, loadTelegramSettings, loadTelegramSource, login, patchSiteSettings, resetFactorySettings, restoreBackupData, saveAdminAiSettings, saveAdminCategoryIcon, saveAdminCategorySettings, saveProxySettings, saveSourceSettings, saveTelegramMessage, sendTelegramMessage, syncContentSource, updateArticle, updateArticlePublished, updateContentSource, convertContentItemToArticle, previewContentSource, updateTelegramMessage, updateTool, type AdminAuthConfig } from "./admin-api";
+import { applyAdminCategoryAction, checkLinks, createArticle, createContentSource, createTool, deleteArticle, deleteContentSource, deleteTelegramPush, deleteTool, exportBackupData, exportToolSourceData, importTools, loadAdminAiSettings, loadAdminArticle, loadAdminArticles, loadAdminAuthConfig, loadAdminCategoryConfiguration, loadAdminTools, loadContentItemArticlePreview, loadContentItems, loadContentSources, loadProxySettings, loadSiteConfiguration, loadSiteSettings, loadSourceSettings, loadTelegramMessage, loadTelegramPushRecords, loadTelegramSettings, loadTelegramSource, login, patchSiteSettings, resetFactorySettings, restoreBackupData, saveAdminAiSettings, testAdminAiModel, saveAdminCategoryIcon, saveAdminCategorySettings, saveProxySettings, saveSourceSettings, saveTelegramMessage, sendTelegramMessage, syncContentSource, updateArticle, updateArticlePublished, updateContentSource, convertContentItemToArticle, previewContentSource, updateTelegramMessage, updateTool, type AdminAuthConfig } from "./admin-api";
 import { createEmptyCategoryIconSettings, isEditableCategoryIconCategory, type CategoryIcon as CategoryIconValue, type CategoryIconSettings } from "./category-icon-settings";
 import { CategoryIcon } from "./components/CategoryIcon";
 import { AdminCategoryIconDialog } from "./components/AdminCategoryIconDialog";
+import { AdminSelect } from "./components/AdminSelect";
 import { translations, type Locale, type Messages } from "./i18n";
 import { normalizeProxyBaseUrl, normalizeProxyMode, normalizeProxyScope, proxifyUrl } from "./proxy";
-import { ADMIN_AI_MODEL_LABELS, ADMIN_AI_MODELS, type AdminAiSettings, type AdminCategoryAction, type AdminCategoryScope, type AdminCategorySettings, type Article, type ArticleInput, type ArticleSummary, type ContentItemSummary, type ContentSource, type ContentSourceInput, type ContentSyncResponse, type FeedPreview, type FooterSettings, type HomeHeroContent, type LinkCheckResult, type ProxySettings, type HtoolsBackup, type SiteSettings, type SourceSettings, type TelegramMessage, type TelegramPushRecord, type TelegramResourceType, type TelegramSettings, type Tool, type ToolImportMode, type ToolInput, type UmamiSettings } from "./types";
+import { ADMIN_AI_MODEL_HINTS, ADMIN_AI_MODEL_LABELS, ADMIN_AI_MODELS, type AdminAiSettings, type AdminCategoryAction, type AdminCategoryScope, type AdminCategorySettings, type Article, type ArticleInput, type ArticleSummary, type ContentItemSummary, type ContentSource, type ContentSourceInput, type ContentSyncResponse, type FeedPreview, type FooterSettings, type HomeHeroContent, type LinkCheckResult, type ProxySettings, type HtoolsBackup, type SiteSettings, type SourceSettings, type TelegramMessage, type TelegramPushRecord, type TelegramResourceType, type TelegramSettings, type Tool, type ToolImportMode, type ToolInput, type UmamiSettings } from "./types";
 import { DEFAULT_FOOTER_SETTINGS, DEFAULT_HOME_HERO_SETTINGS, DEFAULT_SITE_SETTINGS, formatFooterJson, getEditableSiteSettings, getFooterFormValues, getHomeHeroSettings, getLocalizedErrorMessage, getSiteDisplayName, getSiteFooterSettings, getSourceErrorMessage, isSiteIconDataUrl, readSiteIconFile } from "./site-helpers";
 import {
   cleanArticleDisplayText,
@@ -87,6 +88,7 @@ import {
   getAdminLoadingProps
 } from "./components/admin-skeletons";
 import {
+  DatabaseMaintenanceCard,
   GitHubSettingsForm,
   ImageBedSettingsCard,
   LegalSettingsCard,
@@ -8210,6 +8212,7 @@ function AdminSystemSettingsPanel({
     useState<HTMLElement | null>(null);
   const [sourceSettingsLoading, setSourceSettingsLoading] = useState(true);
   const [adminAiSettingsSaving, setAdminAiSettingsSaving] = useState(false);
+  const [adminAiTesting, setAdminAiTesting] = useState(false);
   const [adminAiModel, setAdminAiModel] = useState(adminAiSettings.model);
   const [securitySettingsLoading, setSecuritySettingsLoading] = useState(true);
   const [siteSettingsLoading, setSiteSettingsLoading] = useState(!siteSettingsReady);
@@ -8746,6 +8749,25 @@ function AdminSystemSettingsPanel({
       adminAiModel,
       maintenanceText.aiUpdated
     );
+  }
+
+  async function testAdminAiSelection() {
+    if (adminAiTesting || adminAiSettingsSaving || !adminAiSettings.available) return;
+    setAdminAiTesting(true);
+    clearMessage();
+    try {
+      const result = await testAdminAiModel(adminAiModel, token);
+      setStatus(
+        maintenanceText.aiTestSuccess(
+          ADMIN_AI_MODEL_LABELS[result.model] ?? result.model,
+          result.latencyMs
+        )
+      );
+    } catch (error) {
+      setStatus(getLocalizedErrorMessage(error, t));
+    } finally {
+      setAdminAiTesting(false);
+    }
   }
 
   function toggleAdminAi() {
@@ -9961,7 +9983,6 @@ function AdminSystemSettingsPanel({
           id="system-settings-panel-services"
           role="tabpanel"
         >
-          <div className="integration-settings-stack">
           <article className="source-public-card public-source-card" {...getAdminLoadingProps(sourceSettingsLoading && !sourceSettingsError, showSourceSettingsSkeleton)}>
           {sourceSettingsError ? (
             <AdminSettingsLoadError
@@ -9999,39 +10020,6 @@ function AdminSystemSettingsPanel({
           <AdminSkeletonLines loading={sourceSettingsLoading && !sourceSettingsError} visible={showSourceSettingsSkeleton} />
           </article>
 
-          <article className="source-public-card github-submission-card">
-            <GitHubSettingsForm
-              maintenanceText={maintenanceText}
-              onDirtyChange={setGitHubSettingsDirty}
-              onStatus={setStatus}
-              reloadKey={settingsReloadKey}
-              token={token}
-              t={t}
-            />
-          </article>
-
-          <UmamiSettingsCard
-            maintenanceText={maintenanceText}
-            onDirtyChange={setUmamiSettingsDirty}
-            onSettingsChange={onUmamiSettingsChange}
-            reloadKey={settingsReloadKey}
-            setStatus={setStatus}
-            t={t}
-            token={token}
-          />
-
-          <ImageBedSettingsCard
-            maintenanceText={maintenanceText}
-            onDirtyChange={setImageBedSettingsDirty}
-            reloadKey={settingsReloadKey}
-            setStatus={setStatus}
-            t={t}
-            token={token}
-          />
-
-          </div>
-
-          <div className="integration-settings-proxy">
           <TurnstileSettingsCard
             maintenanceText={maintenanceText}
             reloadKey={settingsReloadKey}
@@ -10039,6 +10027,7 @@ function AdminSystemSettingsPanel({
             t={t}
             token={token}
           />
+
           <RssHubSettingsCard
             maintenanceText={maintenanceText}
             onDirtyChange={setRssHubSettingsDirty}
@@ -10047,6 +10036,7 @@ function AdminSystemSettingsPanel({
             t={t}
             token={token}
           />
+
           <article className="source-public-card ai-settings-card" {...getAdminLoadingProps(adminAiSettingsLoading && !adminAiSettingsLoadError)}>
           {adminAiSettingsLoadError ? (
             <AdminSettingsLoadError
@@ -10077,27 +10067,34 @@ function AdminSystemSettingsPanel({
                 className="proxy-settings-form"
                 onSubmit={saveAdminAiForm}
               >
-                <label className="source-url-field">
-                  {maintenanceText.aiModelLabel}
-                  <select
+                <div className="source-url-field">
+                  <span>{maintenanceText.aiModelLabel}</span>
+                  <AdminSelect
+                    aria-label={maintenanceText.aiModelLabel}
                     disabled={adminAiSettingsSaving || !adminAiSettings.available}
-                    onChange={(event) => setAdminAiModel(
-                      event.target.value as AdminAiSettings["model"]
-                    )}
+                    options={ADMIN_AI_MODELS.map((model) => ({
+                      value: model,
+                      label: `${ADMIN_AI_MODEL_LABELS[model]} · ${ADMIN_AI_MODEL_HINTS[model][locale].badge}`
+                    }))}
                     value={adminAiModel}
-                  >
-                    {ADMIN_AI_MODELS.map((model) => (
-                      <option key={model} value={model}>
-                        {ADMIN_AI_MODEL_LABELS[model]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={(model) => setAdminAiModel(model)}
+                  />
+                </div>
                 <div className="source-public-actions">
-                  <button className="ghost-button" disabled={adminAiSettingsSaving || !adminAiSettingsDirty}
+                  <button
+                    className="ghost-button"
+                    disabled={adminAiSettingsSaving || adminAiTesting || !adminAiSettingsDirty}
                     type="submit"
                   >
                     {maintenanceText.aiSave}
+                  </button>
+                  <button
+                    className="ghost-button"
+                    disabled={adminAiSettingsSaving || adminAiTesting || !adminAiSettings.available}
+                    onClick={() => void testAdminAiSelection()}
+                    type="button"
+                  >
+                    {maintenanceText.aiTest}
                   </button>
                 </div>
               </form>
@@ -10105,6 +10102,28 @@ function AdminSystemSettingsPanel({
           )}
           <AdminSkeletonLines loading={adminAiSettingsLoading && !adminAiSettingsLoadError} />
           </article>
+
+          <article className="source-public-card github-submission-card">
+            <GitHubSettingsForm
+              maintenanceText={maintenanceText}
+              onDirtyChange={setGitHubSettingsDirty}
+              onStatus={setStatus}
+              reloadKey={settingsReloadKey}
+              token={token}
+              t={t}
+            />
+          </article>
+
+          <UmamiSettingsCard
+            maintenanceText={maintenanceText}
+            onDirtyChange={setUmamiSettingsDirty}
+            onSettingsChange={onUmamiSettingsChange}
+            reloadKey={settingsReloadKey}
+            setStatus={setStatus}
+            t={t}
+            token={token}
+          />
+
           <TelegramSettingsCard
             locale={locale}
             maintenanceText={maintenanceText}
@@ -10118,6 +10137,7 @@ function AdminSystemSettingsPanel({
             t={t}
             token={token}
           />
+
           <article className="source-public-card proxy-settings-card" {...getAdminLoadingProps(proxySettingsLoading && !proxySettingsError, showProxySettingsSkeleton)}>
           {proxySettingsError ? (
             <AdminSettingsLoadError
@@ -10177,43 +10197,45 @@ function AdminSystemSettingsPanel({
                 value={proxyForm.baseUrl}
               />
             </label>
-            <label className="source-url-field">
-              {maintenanceText.proxyScopeLabel}
-              <select
-                disabled={proxySaving}
-                onChange={(event) =>
-                  setProxyForm({
-                    ...proxyForm,
-                    scope: normalizeProxyScope(event.target.value)
-                  })
-                }
-                value={normalizeProxyScope(proxyForm.scope)}
-              >
-                <option value="all">{maintenanceText.proxyScopeAll}</option>
-                <option value="images">{maintenanceText.proxyScopeImages}</option>
-              </select>
-            </label>
-            <label className="source-url-field">
-              {maintenanceText.proxyModeLabel}
-              <select
-                disabled={proxySaving}
-                onChange={(event) =>
-                  setProxyForm({
-                    ...proxyForm,
-                    mode: normalizeProxyMode(event.target.value)
-                  })
-                }
-                value={normalizeProxyMode(proxyForm.mode)}
-              >
-                <option value="prefix">{maintenanceText.proxyModePrefix}</option>
-                <option value="edgeone-proxy">
-                  {maintenanceText.proxyModeEdgeOneProxy}
-                </option>
-                <option value="edgeone-advanced">
-                  {maintenanceText.proxyModeEdgeOneAdvanced}
-                </option>
-              </select>
-            </label>
+            <div className="settings-grid">
+              <div className="source-url-field">
+                <span>{maintenanceText.proxyScopeLabel}</span>
+                <AdminSelect
+                  aria-label={maintenanceText.proxyScopeLabel}
+                  disabled={proxySaving}
+                  options={[
+                    { value: "all", label: maintenanceText.proxyScopeAll },
+                    { value: "images", label: maintenanceText.proxyScopeImages }
+                  ]}
+                  value={normalizeProxyScope(proxyForm.scope)}
+                  onChange={(scope) =>
+                    setProxyForm({
+                      ...proxyForm,
+                      scope: normalizeProxyScope(scope)
+                    })
+                  }
+                />
+              </div>
+              <div className="source-url-field">
+                <span>{maintenanceText.proxyModeLabel}</span>
+                <AdminSelect
+                  aria-label={maintenanceText.proxyModeLabel}
+                  disabled={proxySaving}
+                  options={[
+                    { value: "prefix", label: maintenanceText.proxyModePrefix },
+                    { value: "edgeone-proxy", label: maintenanceText.proxyModeEdgeOneProxy },
+                    { value: "edgeone-advanced", label: maintenanceText.proxyModeEdgeOneAdvanced }
+                  ]}
+                  value={normalizeProxyMode(proxyForm.mode)}
+                  onChange={(mode) =>
+                    setProxyForm({
+                      ...proxyForm,
+                      mode: normalizeProxyMode(mode)
+                    })
+                  }
+                />
+              </div>
+            </div>
             <div className="source-public-actions">
               <button className="ghost-button" disabled={proxySaving || !proxySettingsDirty}
                 type="submit"
@@ -10226,7 +10248,15 @@ function AdminSystemSettingsPanel({
           )}
           <AdminSkeletonLines loading={proxySettingsLoading && !proxySettingsError} visible={showProxySettingsSkeleton} />
           </article>
-          </div>
+
+          <ImageBedSettingsCard
+            maintenanceText={maintenanceText}
+            onDirtyChange={setImageBedSettingsDirty}
+            reloadKey={settingsReloadKey}
+            setStatus={setStatus}
+            t={t}
+            token={token}
+          />
         </div>
 
         <div
@@ -10236,12 +10266,19 @@ function AdminSystemSettingsPanel({
           id="system-settings-panel-management"
           role="tabpanel"
         >
-          <div className="security-settings-stack">
           <SecuritySettingsCard
             maintenanceText={maintenanceText}
             onDirtyChange={setSecuritySettingsDirty}
             onLoadingChange={setSecuritySettingsLoading}
             onTokenChange={onTokenChange}
+            reloadKey={settingsReloadKey}
+            setStatus={setStatus}
+            t={t}
+            token={token}
+          />
+
+          <DatabaseMaintenanceCard
+            maintenanceText={maintenanceText}
             reloadKey={settingsReloadKey}
             setStatus={setStatus}
             t={t}
@@ -10267,9 +10304,7 @@ function AdminSystemSettingsPanel({
           </div>
           <AdminSkeletonLines loading={securitySettingsLoading} visible={showSecuritySettingsSkeleton} />
           </article>
-          </div>
 
-          <div className="security-settings-backup">
           <article className="source-public-card backup-restore-card" {...getAdminLoadingProps(securitySettingsLoading, showSecuritySettingsSkeleton)}>
           <div>
             <h3>{maintenanceText.backupTitle}</h3>
@@ -10317,7 +10352,6 @@ function AdminSystemSettingsPanel({
           </div>
           <AdminSkeletonLines loading={securitySettingsLoading} visible={showSecuritySettingsSkeleton} />
           </article>
-          </div>
         </div>
       </div>
 

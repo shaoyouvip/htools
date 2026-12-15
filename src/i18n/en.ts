@@ -507,7 +507,8 @@ export const en: Messages = {
     conflict: "This content has changed. Refresh and try again.",
     rateLimited: "Too many requests. Try again shortly.",
     serverError: "The server cannot process this request right now. Try again shortly.",
-    invalidRequest: "The submitted content is invalid. Check it and try again."
+    invalidRequest: "The submitted content is invalid. Check it and try again.",
+    databaseUpgradeRequired: "This feature needs an administrator to upgrade the database. Other pages remain available."
   },
   categories: {
     All: "All",

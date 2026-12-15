@@ -13,7 +13,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const settings = await getAdminTurnstileSettings(env);
-    return json({ settings: { available: settings.available, enabled: settings.enabled } });
+    const siteKey = settings.available ? (env.TURNSTILE_SITE_KEY?.trim() ?? "") : "";
+    return json({ settings: { available: settings.available, enabled: settings.enabled, siteKey } });
   } catch (error) {
     return writeErrorResponse(error, "Unable to load Turnstile settings.");
   }
@@ -26,7 +27,8 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   try {
     const payload = (await request.json()) as { enabled?: unknown };
     const settings = await saveAdminTurnstileEnabled(env, payload.enabled === true);
-    return json({ settings: { available: settings.available, enabled: settings.enabled } });
+    const siteKey = settings.available ? (env.TURNSTILE_SITE_KEY?.trim() ?? "") : "";
+    return json({ settings: { available: settings.available, enabled: settings.enabled, siteKey } });
   } catch (error) {
     return writeErrorResponse(error, "Unable to save Turnstile settings.");
   }

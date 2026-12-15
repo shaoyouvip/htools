@@ -74,6 +74,10 @@ const securityCardSource = await readFile(
   new URL("../../src/components/admin-settings/SecuritySettingsCard.tsx", import.meta.url),
   "utf8"
 );
+const databaseCardSource = await readFile(
+  new URL("../../src/components/admin-settings/DatabaseMaintenanceCard.tsx", import.meta.url),
+  "utf8"
+);
 const settingsCardsSource = [
   githubSettingsSource,
   statusBadgeSource,
@@ -83,6 +87,7 @@ const settingsCardsSource = [
   turnstileCardSource,
   umamiCardSource,
   securityCardSource,
+  databaseCardSource,
   legalCardSource
 ].join("\n");
 
@@ -405,13 +410,12 @@ test("system settings cards use the approved balanced two-column layout", () => 
     stylesSource,
     /\.factory-reset-card[\s\S]{0,100}grid-column: 1 \/ -1/
   );
-  assert.match(settingsSource, /integration-settings-stack/);
-  assert.match(settingsSource, /integration-settings-proxy/);
-  assert.match(stylesSource, /integration-settings-stack[\s\S]*display: grid/);
-  assert.match(stylesSource, /integration-settings-proxy[\s\S]*grid-column: 2/);
+  assert.doesNotMatch(settingsSource, /integration-settings-stack/);
+  assert.doesNotMatch(settingsSource, /integration-settings-proxy/);
+  assert.doesNotMatch(stylesSource, /integration-settings-stack|integration-settings-proxy/);
   assert.match(
     settingsSource,
-    /<ImageBedSettingsCard[\s\S]*<\/div>\s*<div className="integration-settings-proxy">/
+    /public-source-card[\s\S]*<TurnstileSettingsCard[\s\S]*<RssHubSettingsCard[\s\S]*ai-settings-card[\s\S]*github-submission-card[\s\S]*<UmamiSettingsCard[\s\S]*<TelegramSettingsCard[\s\S]*proxy-settings-card[\s\S]*<ImageBedSettingsCard/
   );
   assert.doesNotMatch(stylesSource, /proxy-settings-card[\s\S]{0,100}span 2/);
   assert.match(settingsSource, /formId="about-settings"/);
@@ -420,13 +424,27 @@ test("system settings cards use the approved balanced two-column layout", () => 
   assert.doesNotMatch(stylesSource, /\.about-settings-card/);
 });
 
-test("management settings keep the backup card independent from the left stack", () => {
-  assert.match(settingsSource, /security-settings-stack/);
-  assert.match(settingsSource, /security-settings-backup/);
-  assert.match(stylesSource, /security-settings-stack[\s\S]*display: grid/);
-  assert.match(stylesSource, /security-settings-backup[\s\S]*grid-column: 2/);
-  assert.match(stylesSource, /backup-restore-card[\s\S]*order: 2/);
-  assert.match(stylesSource, /factory-reset-card[\s\S]*order: 3/);
+test("management settings use natural DOM flow without column wrappers or CSS order overrides", () => {
+  assert.doesNotMatch(settingsSource, /security-settings-stack|security-settings-backup/);
+  assert.doesNotMatch(stylesSource, /security-settings-stack|security-settings-backup|security-settings-database/);
+  assert.doesNotMatch(
+    stylesSource,
+    /system-settings-tab-management"\][\s\S]{0,120}order:/
+  );
+  assert.match(
+    settingsSource,
+    /<SecuritySettingsCard[\s\S]*<DatabaseMaintenanceCard[\s\S]*factory-reset-card[\s\S]*backup-restore-card/
+  );
+  assert.match(databaseCardSource, /loadDatabaseSchemaStatus/);
+  assert.match(databaseCardSource, /migrateDatabaseSchema/);
+  assert.match(databaseCardSource, /<AdminConfirmDialog/);
+  assert.match(databaseCardSource, /className="database-version-banner"/);
+  assert.match(databaseCardSource, /className="database-storage-panel"/);
+  assert.match(databaseCardSource, /className="source-url-field database-plan-select"/);
+  assert.match(databaseCardSource, /<AdminSelect\b/);
+  assert.match(databaseCardSource, /role="progressbar"/);
+  assert.doesNotMatch(settingsSource, /<select\b/);
+  assert.doesNotMatch(settingsCardsSource, /<select\b/);
 });
 
 test("draft-aware save buttons disable until their forms change", () => {

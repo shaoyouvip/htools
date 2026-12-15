@@ -1,9 +1,10 @@
-import { getDatabase, type Env } from "../../_shared";
+import { getDatabase, requireDatabaseVersion, type Env } from "../../_shared";
 import { beijingDay } from "../../../shared/beijing-time";
 import { toolLinks, type ToolEvent } from "../../../shared/tool-detail";
 
 const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 const events = new Set<ToolEvent>(["detail_view", "official_click", "github_click", "demo_click"]);
+const TOOL_ANALYTICS_DATABASE_VERSION = 19;
 
 async function dailyKey(db: D1Database, day: string) {
   const select = db.prepare("SELECT salt FROM tool_analytics_keys WHERE day = ?").bind(day);
@@ -36,6 +37,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, params }
   if (!events.has(event) || !id || id.length > 256 || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(visit)) return reply(400);
   const instant = Date.now(), day = beijingDay(instant);
   try {
+    const unavailable = await requireDatabaseVersion(env, TOOL_ANALYTICS_DATABASE_VERSION);
+    if (unavailable) return reply(503);
     const db = await getDatabase(env);
     const tool = await db.prepare("SELECT url, demo_url AS demoUrl FROM tools WHERE id = ?").bind(id).first<{ url: string; demoUrl: string }>();
     if (!tool) return reply(404);

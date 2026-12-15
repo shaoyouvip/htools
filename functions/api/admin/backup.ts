@@ -187,7 +187,17 @@ async function readLimitedJsonBody(request: Request): Promise<unknown> {
   return JSON.parse(new TextDecoder().decode(body)) as unknown;
 }
 
+async function hasDatabaseTable(db: D1Database, table: string) {
+  const row = await db.prepare(
+    "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1"
+  ).bind(table).first<{ found: number }>();
+  return Boolean(row);
+}
+
 async function readBackupData(db: D1Database): Promise<BackupData> {
+  const hasToolAnalytics =
+    (await hasDatabaseTable(db, "tool_analytics_daily")) &&
+    (await hasDatabaseTable(db, "tool_analytics_audience"));
   const [tools, articles, contentSources, contentItems, telegramMessages, settings, toolAnalytics, toolAudience] =
     await Promise.all([
       db
@@ -236,8 +246,12 @@ async function readBackupData(db: D1Database): Promise<BackupData> {
         )
         .bind(...SAFE_SETTING_KEYS)
         .all<AppSettingRow>(),
-      db.prepare("SELECT day,tool_id,views,converted,official,github,demo,last_at FROM tool_analytics_daily ORDER BY day,tool_id").all<ToolDaily>(),
-      db.prepare("SELECT day,visitors FROM tool_analytics_audience ORDER BY day").all<DailyAudience>()
+      hasToolAnalytics
+        ? db.prepare("SELECT day,tool_id,views,converted,official,github,demo,last_at FROM tool_analytics_daily ORDER BY day,tool_id").all<ToolDaily>()
+        : Promise.resolve({ results: [] as ToolDaily[] }),
+      hasToolAnalytics
+        ? db.prepare("SELECT day,visitors FROM tool_analytics_audience ORDER BY day").all<DailyAudience>()
+        : Promise.resolve({ results: [] as DailyAudience[] })
     ]);
 
   return {
@@ -254,12 +268,17 @@ async function readBackupData(db: D1Database): Promise<BackupData> {
 }
 
 async function restoreBackupData(db: D1Database, data: BackupData) {
+  const hasToolAnalytics =
+    (await hasDatabaseTable(db, "tool_analytics_daily")) &&
+    (await hasDatabaseTable(db, "tool_analytics_audience"));
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
     ).bind(CONTENT_SOURCE_SYNC_EPOCH_KEY, crypto.randomUUID()),
-    ...["tool_analytics_keys", "tool_analytics_seen", "tool_analytics_visits", "tool_analytics_daily", "tool_analytics_audience"].map(table => db.prepare(`DELETE FROM ${table}`)),
+    ...(hasToolAnalytics
+      ? ["tool_analytics_keys", "tool_analytics_seen", "tool_analytics_visits", "tool_analytics_daily", "tool_analytics_audience"].map(table => db.prepare(`DELETE FROM ${table}`))
+      : []),
     db.prepare("DELETE FROM telegram_push_locks"),
     db.prepare("DELETE FROM telegram_messages"),
     db.prepare("DELETE FROM content_items"),
@@ -412,12 +431,14 @@ async function restoreBackupData(db: D1Database, data: BackupData) {
   ];
 
   // 只还原汇总，不还原访客散列、浏览标识或每日密钥。分块避免一个工具日对应一条 D1 命令。
-  for (const [table, rows, columns] of [
-    ["tool_analytics_daily", data.toolAnalytics, ["day","tool_id","views","converted","official","github","demo","last_at"]],
-    ["tool_analytics_audience", data.toolAudience, ["day","visitors"]]
-  ] as const) {
-    for (let i = 0; i < rows.length; i += 100) {
-      statements.push(db.prepare(`INSERT INTO ${table}(${columns.join(",")}) SELECT ${columns.map(key => `json_extract(value,'$.${key}')`).join(",")} FROM json_each(?)`).bind(JSON.stringify(rows.slice(i, i+100))));
+  if (hasToolAnalytics) {
+    for (const [table, rows, columns] of [
+      ["tool_analytics_daily", data.toolAnalytics, ["day","tool_id","views","converted","official","github","demo","last_at"]],
+      ["tool_analytics_audience", data.toolAudience, ["day","visitors"]]
+    ] as const) {
+      for (let i = 0; i < rows.length; i += 100) {
+        statements.push(db.prepare(`INSERT INTO ${table}(${columns.join(",")}) SELECT ${columns.map(key => `json_extract(value,'$.${key}')`).join(",")} FROM json_each(?)`).bind(JSON.stringify(rows.slice(i, i+100))));
+      }
     }
   }
   await db.batch(statements);

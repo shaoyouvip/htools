@@ -1082,6 +1082,75 @@ export async function startIsolatedPagesDev(persistPath) {
   throw new Error(`Timed out starting isolated Wrangler Pages.\n${logs}`);
 }
 
+async function runIsolatedD1Command(runPath, persistPath, command) {
+  const configPath = join(runPath, "wrangler-d1.json");
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      name: "htools-browser-regression-d1",
+      compatibility_date: "2026-06-30",
+      d1_databases: [
+        {
+          binding: "DB",
+          database_name: "DB",
+          database_id: "DB"
+        }
+      ]
+    }),
+    "utf8"
+  );
+
+  const child = spawn(
+    process.execPath,
+    [
+      wranglerPath,
+      "d1",
+      "execute",
+      "DB",
+      "--local",
+      "--config",
+      configPath,
+      "--persist-to",
+      persistPath,
+      "--yes",
+      "--command",
+      command
+    ],
+    {
+      cwd: projectRoot,
+      env: { ...process.env, CI: "true", NO_COLOR: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true
+    }
+  );
+  let logs = "";
+  child.stdout.on("data", (chunk) => {
+    logs = appendTail(logs, chunk);
+  });
+  child.stderr.on("data", (chunk) => {
+    logs = appendTail(logs, chunk);
+  });
+
+  const exitCode = await new Promise((resolveExit, rejectExit) => {
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+      rejectExit(new Error(`Isolated D1 command timed out.\n${logs}`));
+    }, 60_000);
+    child.once("error", (error) => {
+      clearTimeout(timeout);
+      rejectExit(error);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timeout);
+      resolveExit(code);
+    });
+  });
+
+  if (exitCode !== 0) {
+    throw new Error(`Isolated D1 command failed with ${exitCode}.\n${logs}`);
+  }
+}
+
 async function seedCriticalFlowData(origin) {
   const loginResponse = await fetch(`${origin}/api/auth/login`, {
     method: "POST",
@@ -3357,6 +3426,83 @@ async function installCriticalFlowHelpers(client) {
         }
         await closeDialog();
         return rows.map((row) => text(row));
+      },
+      async inspectDatabaseMaintenance({ current, target }) {
+        const card = await waitFor(() => {
+          const element = document.querySelector(".database-maintenance-card");
+          if (!element) return null;
+          const summary = text(element.querySelector(".database-version-banner > span"));
+          return summary.includes("v" + current) && summary.includes("v" + target) ? element : null;
+        }, "database maintenance card");
+        const summary = text(card.querySelector(".database-version-banner > span"));
+        const action = text(card.querySelector(".database-upgrade-trigger"));
+        if (summary !== "当前数据库版本: v" + current + "，需要的数据库版本: v" + target ||
+            action !== "升级数据库") {
+          throw new Error("Unexpected database maintenance state: " + summary + " / " + action);
+        }
+        const storagePanel = card.querySelector(".database-storage-panel");
+        const storageTitle = text(storagePanel.querySelector("h3"));
+        const storageStats = [...storagePanel.querySelectorAll(".database-storage-stat strong")].map(text);
+        if (storageTitle !== "D1 存储容量" || !storageStats[0] || storageStats[0] === "不可用") {
+          throw new Error("Database storage summary is incomplete: " + storageTitle + " / " + storageStats.join(" | "));
+        }
+        if (storageStats[1] !== "500 MB") {
+          throw new Error("Free database capacity should be 500 MB, got " + storageStats[1]);
+        }
+        const planTrigger = storagePanel.querySelector(".database-plan-select .admin-select-trigger");
+        if (!planTrigger || planTrigger.dataset.value !== "free") {
+          throw new Error("Database storage plan did not load as Free.");
+        }
+        click(planTrigger);
+        const paidOption = await waitFor(
+          () => storagePanel.querySelector('.database-plan-select .admin-select-option[data-value="paid"]'),
+          "paid database storage plan option"
+        );
+        click(paidOption);
+        await waitFor(() => {
+          const currentCard = document.querySelector(".database-maintenance-card");
+          const limits = [...currentCard.querySelectorAll(".database-storage-stat strong")].map(text);
+          return currentCard.querySelector(".database-plan-select .admin-select-trigger")?.dataset.value === "paid" &&
+            !currentCard.querySelector(".database-plan-select .admin-select-popover") &&
+            limits[1] === "10.0 GB";
+        }, "paid database storage plan", 15000);
+        if (!card.querySelector('[role="progressbar"]')) {
+          throw new Error("Database storage usage progress is missing.");
+        }
+        if (document.documentElement.scrollWidth > window.innerWidth + 2) {
+          throw new Error("Database maintenance card causes horizontal overflow.");
+        }
+        return { current, target, summary, action, storage: storageStats };
+      },
+      async upgradeDatabase({ current, target }) {
+        const card = await waitFor(() => {
+          const element = document.querySelector(".database-maintenance-card");
+          if (!element) return null;
+          const summary = text(element.querySelector(".database-version-banner > span"));
+          return summary.includes("v" + current) && summary.includes("v" + target) ? element : null;
+        }, "database maintenance card");
+        const primary = card.querySelector(".database-upgrade-trigger");
+        if (!primary || text(primary) !== "升级数据库") {
+          throw new Error("Database upgrade action is unavailable.");
+        }
+        click(primary);
+        const dialog = await waitFor(() => document.querySelector(".admin-confirm-dialog"), "database upgrade confirmation");
+        const description = text(dialog.querySelector(".dialog-body"));
+        if (!description.includes(String(current)) || !description.includes(String(target))) {
+          throw new Error("Database upgrade confirmation does not include both versions.");
+        }
+        click(dialog.querySelector(".dialog-footer .primary-button"));
+        await waitFor(() => {
+          const currentCard = document.querySelector(".database-maintenance-card");
+          return currentCard &&
+            text(currentCard.querySelector(".database-version-banner > span")) ===
+              "当前数据库版本: v" + target + "，需要的数据库版本: v" + target &&
+            !currentCard.querySelector(".database-upgrade-trigger");
+        }, "database upgrade completion", 30000);
+        if (document.documentElement.scrollWidth > window.innerWidth + 2) {
+          throw new Error("Database maintenance card overflows after upgrade.");
+        }
+        return true;
       }
     };
   })()`);
@@ -3754,6 +3900,36 @@ async function runCriticalFlows(options) {
         prepareGitHub: true
       });
     });
+
+    await stopIsolatedPagesDev(server.child);
+    server = null;
+    await runIsolatedD1Command(
+      runPath,
+      persistPath,
+      "UPDATE app_settings SET value='18' WHERE key='database_schema_version'"
+    );
+    server = await startIsolatedPagesDev(persistPath);
+    await openCriticalFlowRoute(client, server.origin, "/admin/settings/management");
+    await runCriticalBrowserAction(client, "login", {
+      password: CRITICAL_FLOW_PASSWORD
+    });
+    await evaluate(client, `localStorage.setItem("htools_locale", "zh")`);
+    await setViewport(client, REGRESSION_VIEWPORTS[2]);
+    await openCriticalFlowRoute(client, server.origin, "/admin/settings/management");
+    await runStep("数据库维护卡片显示当前与程序版本", () =>
+      runCriticalBrowserAction(client, "inspectDatabaseMaintenance", {
+        current: 18,
+        target: 19
+      })
+    );
+    await setViewport(client, REGRESSION_VIEWPORTS[3]);
+    await openCriticalFlowRoute(client, server.origin, "/admin/settings/management");
+    await runStep("管理员确认升级数据库且手机布局正常", () =>
+      runCriticalBrowserAction(client, "upgradeDatabase", {
+        current: 18,
+        target: 19
+      })
+    );
   } catch (error) {
     runError = error;
     if (page && options.screenshots) {

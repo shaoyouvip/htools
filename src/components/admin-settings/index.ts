@@ -1,6 +1,7 @@
 export { SettingsStatusBadge } from "./SettingsStatusBadge";
 export { GitHubSettingsForm } from "./GitHubSettingsForm";
 export { ImageBedSettingsCard } from "./ImageBedSettingsCard";
+export { DatabaseMaintenanceCard } from "./DatabaseMaintenanceCard";
 export { RssHubSettingsCard } from "./RssHubSettingsCard";
 export { SecuritySettingsCard } from "./SecuritySettingsCard";
 export { TelegramSettingsCard } from "./TelegramSettingsCard";

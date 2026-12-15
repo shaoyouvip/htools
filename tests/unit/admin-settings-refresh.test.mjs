@@ -48,6 +48,7 @@ const replacements = {
     export const normalizeUmamiWebsiteId = (value) => value.trim();
   `),
   "../AdminPanelStates": panelModule,
+  "../AdminSelect": moduleUrl("export function AdminSelect() {}"),
   "../../shared-ui": moduleUrl("export function SkeletonVisibility() {}"),
   "../../useLoadingSkeleton": moduleUrl("export const useLoadingSkeleton = (loading) => loading;"),
   "../../../shared/rsshub": moduleUrl("export const normalizeRssHubBaseUrl = (value) => value.trim();"),

@@ -89,11 +89,16 @@ async function startPagesDev(assetsPath, persistPath) {
       throw new Error(`Wrangler Pages exited before startup.\n${logs}`);
     }
     try {
-      const response = await fetch(`${origin}/api/tools`);
+      const response = await fetch(`${origin}/`);
       if (response.ok) {
-        return { child, response, logs: () => logs };
+        return {
+          child,
+          origin,
+          response: await fetch(`${origin}/api/tools`),
+          logs: () => logs
+        };
       }
-      logs += `\n/api/tools returned ${response.status}: ${await response.text()}`;
+      logs += `\n/ returned ${response.status}: ${await response.text()}`;
     } catch {
       // The local server is still starting.
     }
@@ -122,6 +127,29 @@ async function stopPagesDev(child) {
   if (!(await waitForExit(5_000))) {
     throw new Error("Wrangler Pages did not exit after SIGKILL.");
   }
+}
+
+async function migrateDatabaseThroughAdmin(origin) {
+  const loginResponse = await fetch(`${origin}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "test-password" })
+  });
+  const login = await loginResponse.json();
+  assert.equal(loginResponse.status, 200);
+  assert.equal(typeof login.token, "string");
+
+  const headers = { Authorization: `Bearer ${login.token}` };
+  const statusBeforeResponse = await fetch(`${origin}/api/admin/database/status`, { headers });
+  assert.equal(statusBeforeResponse.status, 200);
+  const statusBefore = await statusBeforeResponse.json();
+  const migrateResponse = await fetch(`${origin}/api/admin/database/migrate`, {
+    method: "POST",
+    headers
+  });
+  assert.equal(migrateResponse.status, 200);
+  const statusAfter = await migrateResponse.json();
+  return { statusBefore: statusBefore.database, statusAfter: statusAfter.database, token: login.token };
 }
 
 async function runWrangler(root, configPath, persistPath, inputArgs) {
@@ -740,7 +768,7 @@ test("真实 Pages 具名路由带安全头，登录与链接检测拒绝非对�
   }
 });
 
-test("Pages Functions automatically initialize and upgrade a real local D1 database", {
+test("Pages Functions initialize empty databases and upgrade legacy databases only through admin", {
   timeout: 180_000
 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "htools-pages-d1-integration-"));
@@ -832,6 +860,13 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
          ('github_settings',
           '{"enabled":true,"owner":" legacy-owner ","repo":" legacy-repo ","clientId":"visitor-client","clientSecret":"visitor-secret","labels":["tool"]}'),
          ('github_submission_cooldown:legacy-user', '2026-07-18T00:00:00.000Z');
+       CREATE TABLE admin_login_attempts (
+         client_key TEXT PRIMARY KEY,
+         failed_count INTEGER NOT NULL DEFAULT 0,
+         window_started_at TEXT NOT NULL,
+         blocked_until TEXT,
+         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+       );
        CREATE TABLE github_oauth_states (
          state TEXT PRIMARY KEY,
          code_verifier TEXT NOT NULL,
@@ -875,7 +910,18 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
 
     const legacyPages = await startPagesDev(assetsPath, legacyPersistPath);
     pagesProcess = legacyPages.child;
-    const legacyBody = await legacyPages.response.json();
+    const legacyMigration = await migrateDatabaseThroughAdmin(legacyPages.origin);
+    assert.equal(legacyMigration.statusBefore.currentVersion, 8);
+    assert.equal(legacyMigration.statusBefore.targetVersion, 19);
+    assert.equal(legacyMigration.statusBefore.state, "needs-upgrade");
+    assert.equal(legacyMigration.statusBefore.storagePlan, "free");
+    assert.ok(Number.isFinite(legacyMigration.statusBefore.databaseSize));
+    assert.equal(legacyMigration.statusAfter.currentVersion, 19);
+    assert.equal(legacyMigration.statusAfter.targetVersion, 19);
+    assert.equal(legacyMigration.statusAfter.state, "ready");
+    assert.equal(legacyMigration.statusAfter.storagePlan, "free");
+    assert.ok(Number.isFinite(legacyMigration.statusAfter.databaseSize));
+    const legacyBody = await (await fetch(`${legacyPages.origin}/api/tools`)).json();
     assert.equal(legacyBody.tools.length, 1);
     assert.equal(legacyBody.tools[0].id, "legacy-tool");
     await stopPagesDev(pagesProcess);
@@ -946,6 +992,13 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
        );
        INSERT INTO app_settings (key, value)
        VALUES ('database_schema_version', '14');
+       CREATE TABLE admin_login_attempts (
+         client_key TEXT PRIMARY KEY,
+         failed_count INTEGER NOT NULL DEFAULT 0,
+         window_started_at TEXT NOT NULL,
+         blocked_until TEXT,
+         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+       );
        CREATE TABLE telegram_messages (
          id TEXT PRIMARY KEY,
          resource_type TEXT NOT NULL CHECK (resource_type IN ('tool', 'article', 'custom')),
@@ -981,7 +1034,9 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
 
     const version14Pages = await startPagesDev(assetsPath, version14PersistPath);
     pagesProcess = version14Pages.child;
-    await version14Pages.response.json();
+    const version14Migration = await migrateDatabaseThroughAdmin(version14Pages.origin);
+    assert.equal(version14Migration.statusBefore.state, "needs-upgrade");
+    assert.equal(version14Migration.statusAfter.state, "ready");
     await stopPagesDev(pagesProcess);
     pagesProcess = null;
 
@@ -1038,6 +1093,13 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
        );
        INSERT INTO app_settings (key, value)
        VALUES ('database_schema_version', '15');
+       CREATE TABLE admin_login_attempts (
+         client_key TEXT PRIMARY KEY,
+         failed_count INTEGER NOT NULL DEFAULT 0,
+         window_started_at TEXT NOT NULL,
+         blocked_until TEXT,
+         updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+       );
        CREATE TABLE telegram_messages (
          id TEXT PRIMARY KEY,
          resource_type TEXT NOT NULL CHECK (resource_type IN ('tool', 'article', 'content', 'custom')),
@@ -1070,7 +1132,9 @@ test("Pages Functions automatically initialize and upgrade a real local D1 datab
 
     const version15Pages = await startPagesDev(assetsPath, version15PersistPath);
     pagesProcess = version15Pages.child;
-    await version15Pages.response.json();
+    const version15Migration = await migrateDatabaseThroughAdmin(version15Pages.origin);
+    assert.equal(version15Migration.statusBefore.state, "needs-upgrade");
+    assert.equal(version15Migration.statusAfter.state, "ready");
     await stopPagesDev(pagesProcess);
     pagesProcess = null;
 
@@ -1598,6 +1662,8 @@ test("旧版 D1 升级后保留工具，详情可抓取，匿名访问、点击�
         ('art-draft','secret-draft','Draft Title','Draft summary','Draft body','','Guide','[]',0,NULL,'2025-12-31T16:00:00.000Z','2025-12-31T16:00:00.000Z');`]);
     server = await startPagesDev(assets, persist);
     const origin = new URL(server.response.url).origin, page = path => fetch(origin+path);
+    const version18Tools = await (await page("/api/tools")).json();
+    assert.equal(version18Tools.tools.some(tool => tool.id === "qa"), true, "版本 18 的工具列表应继续正常读取");
     assert.equal((await page("/api/tools/missing/readme")).status,404);
     assert.equal((await page("/api/tools/second/readme")).status,404,"普通网址不应进入 README 上游");
     assert.equal((await page("/api/tools/qa/readme?repo=other")).status,400,"不能指定任意仓库或绕过缓存");
@@ -1693,10 +1759,40 @@ test("旧版 D1 升级后保留工具，详情可抓取，匿名访问、点击�
     const mdDraft = await fetch(origin + "/articles/secret-draft", { headers: mdHeaders });
     assert.equal(mdDraft.status, 404);
     assert.match(mdDraft.headers.get("Content-Type") ?? "", /text\/markdown/);
+    assert.equal((await page("/api/admin/database/status")).status, 401);
+    assert.equal((await fetch(origin+"/api/admin/database/migrate",{method:"POST"})).status, 401);
+    assert.equal((await fetch(origin+"/api/admin/database/storage-plan",{method:"PUT"})).status, 401);
     const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:"test-password"})});
     const auth = {Authorization:`Bearer ${(await login.json()).token}`};
-    const report = async days => { const r=await fetch(origin+`/api/admin/analytics/tools?days=${days}`,{headers:auth}); assert.equal(r.status,200); return r.json(); };
     assert.equal((await page("/api/admin/analytics/tools")).status,401);
+    const analyticsBeforeUpgrade = await fetch(origin+"/api/admin/analytics/tools?days=7",{headers:auth});
+    assert.equal(analyticsBeforeUpgrade.status, 503);
+    assert.equal((await analyticsBeforeUpgrade.json()).code, "DATABASE_UPGRADE_REQUIRED");
+    const backupBeforeUpgrade = await fetch(origin+"/api/admin/backup",{headers:auth});
+    assert.equal(backupBeforeUpgrade.status, 200);
+    assert.deepEqual((await backupBeforeUpgrade.json()).data.toolAnalytics, []);
+    const savePlanResponse = await fetch(origin+"/api/admin/database/storage-plan",{
+      method:"PUT",
+      headers:{...auth,"Content-Type":"application/json"},
+      body:JSON.stringify({plan:"paid"})
+    });
+    assert.equal(savePlanResponse.status, 200);
+    assert.deepEqual(await savePlanResponse.json(), { plan: "paid" });
+    const databaseStatusBefore = await (await fetch(origin+"/api/admin/database/status",{headers:auth})).json();
+    assert.equal(databaseStatusBefore.database.currentVersion, 18);
+    assert.equal(databaseStatusBefore.database.targetVersion, 19);
+    assert.equal(databaseStatusBefore.database.state, "needs-upgrade");
+    assert.equal(databaseStatusBefore.database.storagePlan, "paid");
+    assert.ok(Number.isFinite(databaseStatusBefore.database.databaseSize));
+    const migrateResponse = await fetch(origin+"/api/admin/database/migrate",{method:"POST",headers:auth});
+    assert.equal(migrateResponse.status, 200);
+    const migratedDatabase = (await migrateResponse.json()).database;
+    assert.equal(migratedDatabase.currentVersion, 19);
+    assert.equal(migratedDatabase.targetVersion, 19);
+    assert.equal(migratedDatabase.state, "ready");
+    assert.equal(migratedDatabase.storagePlan, "paid");
+    assert.ok(Number.isFinite(migratedDatabase.databaseSize));
+    const report = async days => { const r=await fetch(origin+`/api/admin/analytics/tools?days=${days}`,{headers:auth}); assert.equal(r.status,200); return r.json(); };
     assert.equal((await fetch(origin+"/api/admin/analytics/tools?days=8",{headers:auth})).status,400);
     const a=crypto.randomUUID(), b=crypto.randomUUID(), c=crypto.randomUUID();
     async function record(id,event,visit,extra={}) { return (await fetch(`${origin}/api/tool-events/${id}?event=${event}`,{method:"POST",headers:{ Origin:origin,"User-Agent":"local test browser","CF-Connecting-IP":"192.0.2.5","X-Tool-Visit":visit,...extra }})).status; }

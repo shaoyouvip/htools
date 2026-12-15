@@ -1,14 +1,25 @@
-import { badRequest, getDatabase, json, jsonError, requireAdmin, type Env } from "../../../_shared";
+import {
+  badRequest,
+  getDatabase,
+  json,
+  jsonError,
+  requireAdmin,
+  requireDatabaseVersion,
+  type Env
+} from "../../../_shared";
 import { recentBeijingDays } from "../../../../shared/beijing-time";
 import type { DailyAudience, ToolAnalyticsReport, TrendDay } from "../../../../shared/tool-analytics";
 
 const sums = "SUM(d.views) AS views, SUM(d.converted) AS converted, SUM(d.official) AS official, SUM(d.github) AS github, SUM(d.demo) AS demo";
+const TOOL_ANALYTICS_DATABASE_VERSION = 19;
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const denied = await requireAdmin(request, env);
   if (denied) return denied;
   const raw = new URL(request.url).searchParams.get("days") ?? "7";
   if (!["7", "30", "90"].includes(raw)) return badRequest("Invalid period.");
   try {
+    const unavailable = await requireDatabaseVersion(env, TOOL_ANALYTICS_DATABASE_VERSION);
+    if (unavailable) return unavailable;
     const db = await getDatabase(env), days = Number(raw);
     const dates = recentBeijingDays(Date.now(), days);
     const where = "d.day BETWEEN ? AND ?", range = [dates[0], dates[dates.length - 1]];

@@ -1,8 +1,10 @@
 import {
   ADMIN_AI_DOCUMENT_EXTENSIONS,
   ADMIN_AI_DOCUMENT_MAX_BYTES,
+  ADMIN_AI_MODEL_HINTS,
   ADMIN_AI_MODEL_LABELS,
   ADMIN_AI_MODELS,
+  type AdminAiModelHint,
   type AdminAiModel,
   type AdminAiTask
 } from "../shared/admin-ai";
@@ -11,10 +13,11 @@ import type { CategoryIconSettings } from "./category-icon-settings";
 export {
   ADMIN_AI_DOCUMENT_EXTENSIONS,
   ADMIN_AI_DOCUMENT_MAX_BYTES,
+  ADMIN_AI_MODEL_HINTS,
   ADMIN_AI_MODEL_LABELS,
   ADMIN_AI_MODELS
 };
-export type { AdminAiModel, AdminAiTask };
+export type { AdminAiModel, AdminAiModelHint, AdminAiTask };
 
 export type Tool = {
   id: string;
@@ -270,6 +273,7 @@ export type FooterSettings = {
 export type TurnstileSettings = {
   available: boolean;
   enabled: boolean;
+  siteKey: string;
 };
 
 export type RssHubSettings = {
@@ -471,6 +475,22 @@ export type SiteSettingsPatch =
 export type AdminSecuritySettings = {
   passwordConfigured: boolean;
   updatedAt: string | null;
+};
+
+export type DatabaseSchemaState =
+  | "ready"
+  | "needs-initialization"
+  | "needs-upgrade"
+  | "incompatible";
+
+export type DatabaseStoragePlan = "free" | "paid";
+
+export type DatabaseSchemaStatus = {
+  currentVersion: number;
+  targetVersion: number;
+  state: DatabaseSchemaState;
+  databaseSize: number | null;
+  storagePlan: DatabaseStoragePlan;
 };
 
 export type AdminPasswordInput = {

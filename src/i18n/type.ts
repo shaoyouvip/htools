@@ -360,6 +360,7 @@ export type Messages = {
     rateLimited: string;
     serverError: string;
     invalidRequest: string;
+    databaseUpgradeRequired: string;
   };
   categories: Record<string, string>;
 };

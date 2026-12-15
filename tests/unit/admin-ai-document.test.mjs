@@ -74,6 +74,19 @@ test("AI summary and tag actions are separate, including Telegram fields", async
   assert.doesNotMatch(service, /telegram_markdown/);
 });
 
+test("AI model selector exposes concise model badges without extra description notes", async () => {
+  const [admin, styles, types] = await Promise.all([
+    read("../../src/AdminApp.tsx"),
+    read("../../src/styles.css"),
+    read("../../src/types.ts")
+  ]);
+
+  assert.match(types, /ADMIN_AI_MODEL_HINTS/);
+  assert.match(admin, /ADMIN_AI_MODEL_HINTS\[model\]\[locale\]\.badge/);
+  assert.doesNotMatch(admin, /admin-ai-model-note/);
+  assert.doesNotMatch(styles, /\.admin-ai-model-note/);
+});
+
 test("AI generation enriches GitHub URLs with transient repository context", async () => {
   const [endpoint, service, shared, admin, text, types] = await Promise.all([
     read("../../functions/api/admin/ai/generate.ts"),
