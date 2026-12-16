@@ -2,9 +2,13 @@ import {
   CONTENT_ITEM_SUMMARY_COLUMNS,
   contentItemSummaryFromRow,
   createSearchTerms,
+  decodeCursorPayload,
+  encodeCursor,
   getDatabase,
+  InvalidRequestError,
   isFtsSearchUnavailable,
   json,
+  jsonError,
   requireAdmin,
   type ContentItemSummaryRow,
   type Env
@@ -13,7 +17,6 @@ import {
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 100;
 const MAX_SEARCH_LENGTH = 100;
-const MAX_CURSOR_LENGTH = 1024;
 
 type ContentItemPageRow = ContentItemSummaryRow & {
   sort_key: string;
@@ -86,12 +89,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       );
     }
   } catch (error) {
+    if (error instanceof InvalidRequestError) {
+      return jsonError(error.message, "INVALID_REQUEST", { status: 400 });
+    }
     const message =
       error instanceof Error ? error.message : "Unable to load content items.";
-    return json(
-      { error: message },
-      { status: message === "cursor is invalid." ? 400 : 500 }
-    );
+    return json({ error: message }, { status: 500 });
   }
 };
 
@@ -224,7 +227,7 @@ async function loadContentItemPage(
   const lastItem = items.at(-1);
   const nextCursor =
     hasMore && lastItem
-      ? createCursor({ sort, sortKey: lastItem.sort_key, id: lastItem.id })
+      ? encodeCursor({ sort, sortKey: lastItem.sort_key, id: lastItem.id })
       : null;
   const sourceCounts = Object.fromEntries(
     sourceCountRows.results.map((row) => [row.source_id, Number(row.total ?? 0)])
@@ -280,55 +283,16 @@ function parseCursor(
   value: string | null,
   sort: "latest" | "oldest"
 ): ContentItemCursor | null {
-  if (!value) {
+  const parsed = decodeCursorPayload<Partial<ContentItemCursor>>(value);
+  if (!parsed) {
     return null;
   }
 
-  if (value.length > MAX_CURSOR_LENGTH) {
-    throw new Error("cursor is invalid.");
+  if (parsed.sort !== sort || typeof parsed.id !== "string" || !parsed.id || parsed.id.length > 256) {
+    throw new InvalidRequestError("cursor is invalid.");
   }
-
-  try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<ContentItemCursor>;
-    if (parsed.sort !== sort || typeof parsed.id !== "string" || !parsed.id || parsed.id.length > 256) {
-      throw new Error();
-    }
-    if (typeof parsed.sortKey !== "string" || !parsed.sortKey || parsed.sortKey.length > 64) {
-      throw new Error();
-    }
-    return { sort, sortKey: parsed.sortKey, id: parsed.id };
-  } catch {
-    throw new Error("cursor is invalid.");
+  if (typeof parsed.sortKey !== "string" || !parsed.sortKey || parsed.sortKey.length > 64) {
+    throw new InvalidRequestError("cursor is invalid.");
   }
-}
-
-function createCursor(cursor: ContentItemCursor) {
-  return encodeBase64Url(JSON.stringify(cursor));
-}
-
-function encodeBase64Url(value: string) {
-  const bytes = new TextEncoder().encode(value);
-  let binary = "";
-
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-
-  return btoa(binary)
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
-}
-
-function decodeBase64Url(value: string) {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-
-  return new TextDecoder().decode(bytes);
+  return { sort, sortKey: parsed.sortKey, id: parsed.id };
 }

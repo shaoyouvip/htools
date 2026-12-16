@@ -12,6 +12,7 @@ import {
   normalizeFeedItemSummary,
   normalizeFeedItemTitle,
   requireAdmin,
+  safelyParseTags,
   type ArticleRow,
   type ContentItemRow,
   type Env,
@@ -351,18 +352,6 @@ function createStableMillisecond(value: string) {
   }
 
   return (hash >>> 0) % 1000;
-}
-
-function safelyParseTags(value: string) {
-  try {
-    const parsed = JSON.parse(value);
-
-    return Array.isArray(parsed)
-      ? parsed.filter((tag): tag is string => typeof tag === "string")
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 async function updateExistingArticleSettings(

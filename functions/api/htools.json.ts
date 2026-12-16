@@ -3,7 +3,8 @@ import {
   cachedPublicJson,
   getDatabase,
   getPublicApiCacheVersion,
-  json,
+  jsonError,
+  publicServerError,
   toolSourceFromRow,
   type Env,
   type ToolRow
@@ -48,15 +49,13 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       shouldCache: (data) => Array.isArray(data) && data.length > 0
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load public source.";
-    return json(
-      { error: message },
-      {
-        status: message === "Public source is disabled." ? 404 : 400,
+    if (error instanceof Error && error.message === "Public source is disabled.") {
+      return jsonError("Public source is disabled.", "NOT_FOUND", {
+        status: 404,
         headers: SOURCE_HEADERS
-      }
-    );
+      });
+    }
+    return publicServerError(SOURCE_HEADERS);
   }
 };
 

@@ -3,7 +3,7 @@ import {
   cachedPublicJson,
   getProxySettings,
   getPublicApiCacheVersion,
-  jsonError,
+  publicServerError,
   type Env
 } from "../_shared";
 
@@ -18,9 +18,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       ttlSeconds: 15,
       waitUntil
     });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load proxy settings.";
-    return jsonError(message, "SERVER_ERROR", { status: 500 });
+  } catch {
+    return publicServerError();
   }
 };

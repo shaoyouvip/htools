@@ -91,7 +91,7 @@ test("关于和法律页面的加载共用通用正文骨架", () => {
 });
 
 test("locale selection persists globally and markdown controls follow document language", () => {
-  assert.match(appSource, /localStorage\.setItem\("htools_locale", locale\)/);
+  assert.match(appSource, /writeLocalStorage\("htools_locale", locale\)/);
   assert.match(markdownSource, /document\.documentElement\.lang/);
   assert.match(markdownSource, /startsWith\("zh"\)/);
 });
@@ -100,7 +100,7 @@ test("markdown controls accept the active locale directly from each page", () =>
   assert.match(markdownSource, /locale\?: Locale/);
   assert.match(markdownSource, /getMarkdownCodeBlockLabels\(locale\)/);
   assert.match(articleDetailSource, /<MarkdownContent[\s\S]*locale=\{locale\}/);
-  assert.match(appSource, /localStorage\.setItem\("htools_locale", locale\)/);
+  assert.match(appSource, /writeLocalStorage\("htools_locale", locale\)/);
 });
 
 test("public routes synchronize localized document metadata through one helper", () => {

@@ -4,6 +4,7 @@ import {
   getDatabase,
   isFtsSearchUnavailable,
   json,
+  publicServerError,
   type ArticleSummaryRow,
   type Env
 } from "../../_shared";
@@ -31,10 +32,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     return json({
       articles: result.results.map(articleSummaryFromRow)
     });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to search articles.";
-    return json({ error: message }, { status: 500 });
+  } catch {
+    return publicServerError();
   }
 };
 

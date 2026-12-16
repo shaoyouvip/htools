@@ -78,6 +78,14 @@ const sharedStub = `data:text/javascript,${encodeURIComponent(`
   export function jsonError(message, code, options = {}) {
     return { message, code, status: options.status };
   }
+  export function safelyParseTags(value) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed.filter((tag) => typeof tag === "string") : [];
+    } catch {
+      return [];
+    }
+  }
 `)}`;
 const compiledTelegramBackend = await compileTypescriptModule(
   new URL("../../functions/_telegram.ts", import.meta.url),

@@ -4,6 +4,7 @@ import {
   createSearchTerms,
   getDatabase,
   jsonError,
+  safelyParseTags,
   type ArticleRow,
   type ContentItemRow,
   type Env,
@@ -2276,17 +2277,6 @@ function isGeneratedPreviewUrl(value: string) {
     );
   } catch {
     return false;
-  }
-}
-
-function safelyParseTags(value: string) {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((tag): tag is string => typeof tag === "string")
-      : [];
-  } catch {
-    return [];
   }
 }
 

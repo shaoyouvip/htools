@@ -6,6 +6,7 @@ import {
   normalizeFeedItemSummary,
   normalizeFeedItemTitle,
   requireAdmin,
+  safelyParseTags,
   type ContentItemRow,
   type Env
 } from "../../../../_shared";
@@ -71,15 +72,3 @@ export const onRequestGet: PagesFunction<Env> = async ({
     return json({ error: message }, { status: 500 });
   }
 };
-
-function safelyParseTags(value: string) {
-  try {
-    const parsed = JSON.parse(value);
-
-    return Array.isArray(parsed)
-      ? parsed.filter((tag): tag is string => typeof tag === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}

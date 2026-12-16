@@ -113,6 +113,11 @@ import {
   type Locale,
   type Messages
 } from "./i18n";
+import {
+  readLocalStorage,
+  safeDecodeURIComponent,
+  writeLocalStorage
+} from "./safe-browser";
 import type { LegalPageKind } from "./legal-content";
 import {
   DEFAULT_PROXY_MODE,
@@ -179,7 +184,7 @@ function blurActivatedLink(event: ReactMouseEvent<HTMLAnchorElement>) {
 const SITE_SETTINGS_CACHE_KEY = "htools_site_settings_cache";
 function readCachedSiteSettings() {
   try {
-    const value = localStorage.getItem(SITE_SETTINGS_CACHE_KEY);
+    const value = readLocalStorage(SITE_SETTINGS_CACHE_KEY);
 
     if (!value) {
       return null;
@@ -192,14 +197,11 @@ function readCachedSiteSettings() {
 }
 
 function writeCachedSiteSettings(settings: SiteSettings) {
-  try {
-    localStorage.setItem(
-      SITE_SETTINGS_CACHE_KEY,
-      JSON.stringify(getEditableSiteSettings(settings))
-    );
-  } catch {
-    // Cache is only used to prevent first-paint layout jumps.
-  }
+  // Cache is only used to prevent first-paint layout jumps.
+  writeLocalStorage(
+    SITE_SETTINGS_CACHE_KEY,
+    JSON.stringify(getEditableSiteSettings(settings))
+  );
 }
 
 const submissionCategories = [
@@ -372,10 +374,10 @@ export function App() {
     DISABLED_UMAMI_SETTINGS
   );
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
-    resolveStoredThemeMode(localStorage.getItem("htools_theme"))
+    resolveStoredThemeMode(readLocalStorage("htools_theme"))
   );
   const [locale, setLocale] = useState<Locale>(() =>
-    resolveLocale(localStorage.getItem("htools_locale") ?? navigator.language)
+    resolveLocale(readLocalStorage("htools_locale") ?? navigator.language)
   );
   const toastIdRef = useRef(0);
   const activeToastKeysRef = useRef(new Set<string>());
@@ -397,7 +399,7 @@ export function App() {
   const isArticlesRoute =
     normalizedPathname === "/articles" || normalizedPathname.startsWith("/articles/");
   const articleSlug = isArticlesRoute
-    ? decodeURIComponent(pathname.split("/").filter(Boolean).slice(1).join("/"))
+    ? safeDecodeURIComponent(pathname.split("/").filter(Boolean).slice(1).join("/"))
     : "";
   const isArticleDetailRoute = Boolean(articleSlug);
   const isAboutRoute = normalizedPathname === "/about";
@@ -899,7 +901,7 @@ export function App() {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
     applyTheme();
-    localStorage.setItem("htools_theme", themeMode);
+    writeLocalStorage("htools_theme", themeMode);
 
     if (themeMode === "system") {
       mediaQuery.addEventListener("change", applyTheme);
@@ -909,7 +911,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = localeOption.htmlLang;
-    localStorage.setItem("htools_locale", locale);
+    writeLocalStorage("htools_locale", locale);
   }, [locale, localeOption.htmlLang]);
 
   useEffect(() => {
@@ -1899,7 +1901,7 @@ function ArticleDetailPage({
 
       try {
         const previewToken = isPreview || previewContentItemId
-          ? localStorage.getItem("htools_token") ?? ""
+          ? readLocalStorage("htools_token") ?? ""
           : "";
         let nextArticle: Article;
 

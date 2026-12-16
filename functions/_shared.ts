@@ -1236,6 +1236,70 @@ export function writeErrorResponse(
   return jsonError(message, "SERVER_ERROR", { status: 500, headers });
 }
 
+// 公开接口只返回通用服务端错误，避免把数据库或上游的内部报错暴露给访客。
+export const PUBLIC_SERVER_ERROR_MESSAGE =
+  "The service is temporarily unavailable. Please try again later.";
+
+export function publicServerError(headers?: HeadersInit) {
+  return jsonError(PUBLIC_SERVER_ERROR_MESSAGE, "SERVER_ERROR", {
+    status: 500,
+    headers
+  });
+}
+
+const MAX_CURSOR_LENGTH = 1024;
+const MAX_PAGE_NUMBER = 10000;
+
+export function readPageLimit(
+  value: string | null,
+  defaultLimit: number,
+  maxLimit: number
+) {
+  if (value === null || !value.trim()) return defaultLimit;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed)
+    ? Math.min(maxLimit, Math.max(1, parsed))
+    : defaultLimit;
+}
+
+export function readPageNumber(value: string | null) {
+  if (value === null || !value.trim()) return 1;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed)
+    ? Math.min(MAX_PAGE_NUMBER, Math.max(1, parsed))
+    : 1;
+}
+
+export function encodeCursor(cursor: object) {
+  const bytes = new TextEncoder().encode(JSON.stringify(cursor));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+export function decodeCursorPayload<T extends object>(value: string | null): T | null {
+  if (!value) return null;
+  if (value.length > MAX_CURSOR_LENGTH) {
+    throw new InvalidRequestError("cursor is invalid.");
+  }
+
+  try {
+    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error();
+    }
+    return parsed as T;
+  } catch {
+    throw new InvalidRequestError("cursor is invalid.");
+  }
+}
+
 export function createSearchTerms(value: string, maximumPatternBytes = 50) {
   const encoder = new TextEncoder();
   let plain = "";
@@ -4722,7 +4786,7 @@ function readOptionalString(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function safelyParseTags(value: string) {
+export function safelyParseTags(value: string) {
   try {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed)

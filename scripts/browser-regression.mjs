@@ -588,7 +588,7 @@ export async function launchEdge(profilePath) {
     const browserClient = await CdpClient.connect(version.webSocketDebuggerUrl);
     return { child, port, browserClient, stderr: () => stderrTail };
   } catch (error) {
-    child.kill();
+    await terminateProcessTree(child);
     throw new Error(`${error.message}${stderrTail ? `\n${stderrTail}` : ""}`);
   }
 }
@@ -746,19 +746,27 @@ export async function closeBrowser(browser) {
   ]);
   if (exited) return;
 
-  if (process.platform === "win32" && browser.child.pid) {
+  await terminateProcessTree(browser.child);
+}
+
+export async function terminateProcessTree(child) {
+  if (!child || child.exitCode !== null) return;
+
+  if (process.platform === "win32" && child.pid) {
     await new Promise((resolveKill) => {
       const taskkill = spawn(
         "taskkill",
-        ["/PID", String(browser.child.pid), "/T", "/F"],
+        ["/PID", String(child.pid), "/T", "/F"],
         { stdio: "ignore", windowsHide: true }
       );
       taskkill.once("exit", resolveKill);
       taskkill.once("error", resolveKill);
     });
-  } else {
-    browser.child.kill("SIGKILL");
+    if (child.exitCode === null) child.kill();
+    return;
   }
+
+  child.kill("SIGKILL");
 }
 
 function createRunId() {

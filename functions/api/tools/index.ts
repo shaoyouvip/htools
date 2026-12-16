@@ -3,7 +3,13 @@ import {
   cachedPublicJson,
   getDatabase,
   getPublicApiCacheVersion,
-  json,
+  InvalidRequestError,
+  jsonError,
+  publicServerError,
+  readPageLimit,
+  readPageNumber,
+  decodeCursorPayload,
+  encodeCursor,
   toolFromRow,
   type Env,
   type ToolRow
@@ -11,7 +17,6 @@ import {
 
 const DEFAULT_PAGE_LIMIT = 16;
 const MAX_PAGE_LIMIT = 50;
-const MAX_CURSOR_LENGTH = 1024;
 
 type ToolCountRow = {
   category: string;
@@ -40,7 +45,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         ? "category"
         : "all";
     const filterValue = category;
-    const limit = readPageLimit(url.searchParams.get("limit"));
+    const limit = readPageLimit(
+      url.searchParams.get("limit"),
+      DEFAULT_PAGE_LIMIT,
+      MAX_PAGE_LIMIT
+    );
     const pageNumber = readPageNumber(url.searchParams.get("page"));
     const includeCounts = url.searchParams.get("counts") !== "0";
     const cursor = parseCursor(
@@ -54,7 +63,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       `limit=${limit}`,
       `filter=${filterKind}`,
       `value=${filterValue}`,
-      `cursor=${cursor ? createCursor(cursor) : ""}`,
+      `cursor=${cursor ? encodeCursor(cursor) : ""}`,
       `page=${pageNumber}`,
       `counts=${includeCounts ? 1 : 0}`
     ].join("|");
@@ -133,7 +142,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         hasMore,
         nextCursor:
           hasMore && lastRow
-            ? createCursor({
+            ? encodeCursor({
                 version: 2,
                 filterKind,
                 filterValue,
@@ -155,75 +164,32 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         (data as { tools: unknown[] }).tools.length > 0
     });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load tools.";
-    return json(
-      { error: message },
-      { status: message === "cursor is invalid." ? 400 : 500 }
-    );
+    if (error instanceof InvalidRequestError) {
+      return jsonError(error.message, "INVALID_REQUEST", { status: 400 });
+    }
+    return publicServerError();
   }
 };
-
-function readPageLimit(value: string | null) {
-  if (value === null || !value.trim()) return DEFAULT_PAGE_LIMIT;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed)
-    ? Math.min(MAX_PAGE_LIMIT, Math.max(1, parsed))
-    : DEFAULT_PAGE_LIMIT;
-}
-
-function readPageNumber(value: string | null) {
-  if (value === null || !value.trim()) return 1;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? Math.min(10000, Math.max(1, parsed)) : 1;
-}
 
 function parseCursor(
   value: string | null,
   filterKind: ToolFilterKind,
   filterValue: string
 ) {
-  if (!value) return null;
-  if (value.length > MAX_CURSOR_LENGTH) throw new Error("cursor is invalid.");
-
-  try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<PublicToolCursor>;
-    if (
-      parsed.version !== 2 ||
-      parsed.filterKind !== filterKind ||
-      parsed.filterValue !== filterValue ||
-      typeof parsed.createdAt !== "string" ||
-      !parsed.createdAt ||
-      parsed.createdAt.length > 64 ||
-      typeof parsed.id !== "string" ||
-      !parsed.id ||
-      parsed.id.length > 256
-    ) {
-      throw new Error();
-    }
-    return parsed as PublicToolCursor;
-  } catch {
-    throw new Error("cursor is invalid.");
+  const parsed = decodeCursorPayload<Partial<PublicToolCursor>>(value);
+  if (!parsed) return null;
+  if (
+    parsed.version !== 2 ||
+    parsed.filterKind !== filterKind ||
+    parsed.filterValue !== filterValue ||
+    typeof parsed.createdAt !== "string" ||
+    !parsed.createdAt ||
+    parsed.createdAt.length > 64 ||
+    typeof parsed.id !== "string" ||
+    !parsed.id ||
+    parsed.id.length > 256
+  ) {
+    throw new InvalidRequestError("cursor is invalid.");
   }
-}
-
-function createCursor(cursor: PublicToolCursor) {
-  return encodeBase64Url(JSON.stringify(cursor));
-}
-
-function encodeBase64Url(value: string) {
-  const bytes = new TextEncoder().encode(value);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function decodeBase64Url(value: string) {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return new TextDecoder().decode(bytes);
+  return parsed as PublicToolCursor;
 }

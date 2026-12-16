@@ -6,10 +6,13 @@ import {
   createUniqueArticleSlug,
   getDatabase,
   invalidatePublicApiCache,
+  InvalidRequestError,
   isFtsSearchUnavailable,
   json,
   jsonError,
   requireAdmin,
+  decodeCursorPayload,
+  encodeCursor,
   validateArticlePayload,
   writeErrorResponse,
   type ArticleRow,
@@ -20,7 +23,6 @@ import {
 const DEFAULT_PAGE_LIMIT = 50;
 const MAX_PAGE_LIMIT = 100;
 const MAX_SEARCH_LENGTH = 100;
-const MAX_CURSOR_LENGTH = 1024;
 
 type ArticleSortMode = "latest" | "oldest";
 type AdminArticlePageRow = ArticleSummaryRow & { sort_key: string };
@@ -72,12 +74,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       );
     }
   } catch (error) {
+    if (error instanceof InvalidRequestError) {
+      return jsonError(error.message, "INVALID_REQUEST", { status: 400 });
+    }
     const message =
       error instanceof Error ? error.message : "Unable to load articles.";
-    return json(
-      { error: message },
-      { status: message === "cursor is invalid." ? 400 : 500 }
-    );
+    return json({ error: message }, { status: 500 });
   }
 };
 
@@ -191,7 +193,7 @@ async function loadAdminArticlePage(
     hasMore,
     nextCursor:
       hasMore && lastRow
-        ? createCursor({ sort, sortKey: lastRow.sort_key, id: lastRow.id })
+        ? encodeCursor({ sort, sortKey: lastRow.sort_key, id: lastRow.id })
         : null,
     total,
     categoryCounts
@@ -206,43 +208,20 @@ function readPageInteger(value: string | null) {
 }
 
 function parseCursor(value: string | null, sort: ArticleSortMode) {
-  if (!value) return null;
-  if (value.length > MAX_CURSOR_LENGTH) throw new Error("cursor is invalid.");
-
-  try {
-    const parsed = JSON.parse(decodeBase64Url(value)) as Partial<AdminArticleCursor>;
-    if (
-      parsed.sort !== sort ||
-      typeof parsed.sortKey !== "string" ||
-      !parsed.sortKey ||
-      parsed.sortKey.length > 160 ||
-      typeof parsed.id !== "string" ||
-      !parsed.id ||
-      parsed.id.length > 256
-    ) {
-      throw new Error();
-    }
-    return parsed as AdminArticleCursor;
-  } catch {
-    throw new Error("cursor is invalid.");
+  const parsed = decodeCursorPayload<Partial<AdminArticleCursor>>(value);
+  if (!parsed) return null;
+  if (
+    parsed.sort !== sort ||
+    typeof parsed.sortKey !== "string" ||
+    !parsed.sortKey ||
+    parsed.sortKey.length > 160 ||
+    typeof parsed.id !== "string" ||
+    !parsed.id ||
+    parsed.id.length > 256
+  ) {
+    throw new InvalidRequestError("cursor is invalid.");
   }
-}
-
-function createCursor(cursor: AdminArticleCursor) {
-  const bytes = new TextEncoder().encode(JSON.stringify(cursor));
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function decodeBase64Url(value: string) {
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
-  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return new TextDecoder().decode(bytes);
+  return parsed as AdminArticleCursor;
 }
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {

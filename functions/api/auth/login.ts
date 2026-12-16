@@ -4,9 +4,9 @@ import {
   InvalidRequestError,
   json,
   jsonError,
+  publicServerError,
   verifyTurnstileRequest,
   verifyPassword,
-  writeErrorResponse,
   type Env
 } from "../../_shared";
 
@@ -114,6 +114,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     return json({ token: await createToken(env) });
   } catch (error) {
-    return writeErrorResponse(error, "Unable to login.");
+    if (error instanceof SyntaxError || error instanceof InvalidRequestError) {
+      return jsonError(error.message, "INVALID_REQUEST", { status: 400 });
+    }
+    return publicServerError();
   }
 };

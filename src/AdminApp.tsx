@@ -83,6 +83,11 @@ import {
 } from "./components/AdminTelegramPush";
 import { useAdminCardActionMenu } from "./useAdminCardActionMenu";
 import {
+  readLocalStorage,
+  removeLocalStorage,
+  writeLocalStorage
+} from "./safe-browser";
+import {
   AdminResourceCardSkeletonGrid,
   AdminSkeletonLines,
   ContentFlowSkeleton,
@@ -380,11 +385,11 @@ const ADMIN_VIEW_STATE_STORAGE_KEYS = {
 } as const;
 
 function getStoredAdminSortMode(key: string): AdminSortMode {
-  return localStorage.getItem(key) === "oldest" ? "oldest" : "latest";
+  return readLocalStorage(key) === "oldest" ? "oldest" : "latest";
 }
 
 function getStoredAdminFilter(key: string, fallback: string) {
-  return localStorage.getItem(key) ?? fallback;
+  return readLocalStorage(key) ?? fallback;
 }
 
 function AdminSortButton({
@@ -586,7 +591,7 @@ export default function AdminApp({
     openMenu: openAdminMenu,
     toggleMenu: toggleAdminMenu
   };
-  const [token, setToken] = useState(() => localStorage.getItem("htools_token") ?? "");
+  const [token, setToken] = useState(() => readLocalStorage("htools_token") ?? "");
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -713,7 +718,7 @@ export default function AdminApp({
   const contentConvertCloseRequestRef = useRef<(() => void) | null>(null);
   const [adminView, setAdminView] = useState<AdminView>(() => getInitialAdminView());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => localStorage.getItem("htools_admin_sidebar") === "collapsed"
+    () => readLocalStorage("htools_admin_sidebar") === "collapsed"
   );
   const [isMobileSidebarViewport, setIsMobileSidebarViewport] = useState(() =>
     window.matchMedia("(max-width: 920px)").matches
@@ -1280,7 +1285,7 @@ export default function AdminApp({
 
   useEffect(() => {
     function handleUnauthorized() {
-      localStorage.removeItem("htools_token");
+      removeLocalStorage("htools_token");
       setAuthStatus(t.status.sessionExpired);
       setPassword("");
       setIsLoggingIn(false);
@@ -1298,38 +1303,38 @@ export default function AdminApp({
   }, [t.status.sessionExpired]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.sort, toolSortMode);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.sort, toolSortMode);
   }, [toolSortMode]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.sort, articleSortMode);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.sort, articleSortMode);
   }, [articleSortMode]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.content.sort, contentSortMode);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.content.sort, contentSortMode);
   }, [contentSortMode]);
 
   useEffect(() => {
-    localStorage.setItem(
+    writeLocalStorage(
       ADMIN_VIEW_STATE_STORAGE_KEYS.telegram.sort,
       telegramPushSortMode
     );
   }, [telegramPushSortMode]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.search, adminSearch);
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.category, adminCategory);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.search, adminSearch);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.tools.category, adminCategory);
   }, [adminCategory, adminSearch]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.search, articleSearch);
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.category, articleCategoryFilter);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.search, articleSearch);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.articles.category, articleCategoryFilter);
   }, [articleCategoryFilter, articleSearch]);
 
   useEffect(() => {
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.content.search, contentSearch);
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.content.category, contentCategoryFilter);
-    localStorage.setItem(ADMIN_VIEW_STATE_STORAGE_KEYS.content.source, contentSourceFilter);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.content.search, contentSearch);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.content.category, contentCategoryFilter);
+    writeLocalStorage(ADMIN_VIEW_STATE_STORAGE_KEYS.content.source, contentSourceFilter);
   }, [contentCategoryFilter, contentSearch, contentSourceFilter]);
 
   function moveGitHubUrlFromName(value: string) {
@@ -1829,7 +1834,7 @@ export default function AdminApp({
     }
   }, [adminCategory, adminFilterCategories]);
   useEffect(() => {
-    localStorage.setItem(
+    writeLocalStorage(
       "htools_admin_sidebar",
       sidebarCollapsed ? "collapsed" : "expanded"
     );
@@ -2876,7 +2881,7 @@ export default function AdminApp({
 
     try {
       const nextToken = await login(normalizedPassword, turnstileToken);
-      localStorage.setItem("htools_token", nextToken);
+      writeLocalStorage("htools_token", nextToken);
       setToken(nextToken);
       setPassword("");
       setPasswordError("");
@@ -4136,7 +4141,7 @@ export default function AdminApp({
   }
 
   function handleLogout() {
-    localStorage.removeItem("htools_token");
+    removeLocalStorage("htools_token");
     closeMobileSidebar();
     setToken("");
   }
@@ -4983,7 +4988,7 @@ export default function AdminApp({
               locale={locale}
               maintenanceText={maintenanceText}
               onTokenChange={(nextToken) => {
-                localStorage.setItem("htools_token", nextToken);
+                writeLocalStorage("htools_token", nextToken);
                 setToken(nextToken);
               }}
               onProxySettingsChange={onProxySettingsChange}

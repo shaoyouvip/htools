@@ -94,7 +94,7 @@ test("submission GitHub metadata stays browser-direct with safe automatic and fo
   assert.match(submitSource, /shorthand\[2\]\.replace\(\/\\\.git\$\/i, ""\)/);
   assert.match(submitSource, /shouldApplyGitHubMetadataValue/);
   assert.match(submitSource, /metadata\.topics\.slice\(0, 8\)/);
-  assert.match(submitSource, /localStorage\.removeItem\(LEGACY_SUBMISSION_DRAFT_KEY\)/);
+  assert.match(submitSource, /removeLocalStorage\(LEGACY_SUBMISSION_DRAFT_KEY\)/);
   assert.doesNotMatch(submitSource, /localStorage\.setItem/);
   assert.doesNotMatch(submitSource, /lastAutomaticMetadataRepoRef/);
   assert.doesNotMatch(submitSource, /\/api\/admin\/github-metadata|GITHUB_TOKEN/);

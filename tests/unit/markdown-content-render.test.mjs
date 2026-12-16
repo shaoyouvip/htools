@@ -501,6 +501,12 @@ test("正文中的链接卡片与原文卡片继续提取，代码中的原文�
   assert.doesNotMatch(html, /\uE000/);
 });
 
+test("被错误转码的原文链接标题仍被识别为原文卡片", () => {
+  const html = render("正文内容\n\n## 鍘熸枃閾炬帴\n[查看原文](https://example.com/garbled)");
+  assert.ok(html.includes("https://example.com/garbled"));
+  assert.equal((html.match(/markdown-original-link-card/g) ?? []).length, 1);
+});
+
 test("旧版编号代码仍被修复，已有代码内的编号不被再次转换", () => {
   const numbered = `${Array.from({ length: 10 }, (_, index) => index + 1).join("\n")}\nconst demo = 1;`;
   const repaired = render(`示例\n${numbered}`);

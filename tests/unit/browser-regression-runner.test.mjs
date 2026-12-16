@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import test from "node:test";
 import {
   REGRESSION_VIEWPORTS,
   createEdgeEnvironment,
   isSafeChildPath,
-  parseCliArgs
+  parseCliArgs,
+  terminateProcessTree
 } from "../../scripts/browser-regression.mjs";
 import { readFile } from "node:fs/promises";
 
@@ -32,6 +34,46 @@ test("所有 Edge 启动都经过兼容层清理", async () => {
   const launch = source.slice(source.indexOf("export async function launchEdge"));
   assert.match(launch.slice(0, launch.indexOf("\n}\n")), /env: createEdgeEnvironment\(\)/);
   assert.equal((source.match(/spawn\(executable,/g) ?? []).length, 1);
+});
+
+test("Edge 启动失败与关闭都按进程树结束浏览器进程", async () => {
+  const source = await readFile(
+    new URL("../../scripts/browser-regression.mjs", import.meta.url),
+    "utf8"
+  );
+  const launch = source.slice(source.indexOf("export async function launchEdge"));
+  const launchBody = launch.slice(0, launch.indexOf("\n}\n"));
+  assert.match(launchBody, /await terminateProcessTree\(child\)/);
+  assert.match(source, /export async function terminateProcessTree\(child\)/);
+  assert.match(source, /\["\/PID", String\(child\.pid\), "\/T", "\/F"\]/);
+  assert.doesNotMatch(launchBody, /\bchild\.kill\(\)/);
+});
+
+test("terminateProcessTree 能结束仍在运行的子进程且忽略已退出进程", async () => {
+  await terminateProcessTree({ exitCode: 0 });
+
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+    stdio: "ignore",
+    windowsHide: true
+  });
+  await new Promise((resolveSpawn, rejectSpawn) => {
+    child.once("spawn", resolveSpawn);
+    child.once("error", rejectSpawn);
+  });
+  const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
+  let timer;
+  try {
+    await terminateProcessTree(child);
+    await Promise.race([
+      exited,
+      new Promise((_, rejectExit) => {
+        timer = setTimeout(() => rejectExit(new Error("子进程未被结束")), 5000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.ok(child.exitCode !== null || child.signalCode !== null);
 });
 
 test("browser regression keeps the four project viewport contracts", () => {

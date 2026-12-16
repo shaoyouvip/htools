@@ -21,6 +21,7 @@ import {
   type SubmissionSettings
 } from "./submit-api";
 import { getGitHubRepoPath } from "./tool-helpers";
+import { removeLocalStorage } from "./safe-browser";
 import type { SubmissionInput } from "./types";
 
 const LEGACY_SUBMISSION_DRAFT_KEY = "htools-submission-draft-v1";
@@ -117,7 +118,7 @@ export default function SubmitPage({
   }, [form.url]);
 
   useEffect(() => {
-    window.localStorage.removeItem(LEGACY_SUBMISSION_DRAFT_KEY);
+    removeLocalStorage(LEGACY_SUBMISSION_DRAFT_KEY);
     return () => {
       if (automaticLookupTimerRef.current !== null) {
         window.clearTimeout(automaticLookupTimerRef.current);

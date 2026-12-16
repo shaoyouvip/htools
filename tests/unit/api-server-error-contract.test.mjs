@@ -5,9 +5,19 @@ import test from "node:test";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("read, export, and maintenance failures use SERVER_ERROR", async () => {
-  const endpoints = [
+  for (const path of [
     "../../functions/api/site-settings.ts",
-    "../../functions/api/proxy-settings.ts",
+    "../../functions/api/proxy-settings.ts"
+  ]) {
+    const source = await read(path);
+    assert.match(source, /publicServerError\(/);
+    assert.doesNotMatch(source, /error instanceof Error \? error\.message/);
+  }
+
+  const shared = await read("../../functions/_shared.ts");
+  assert.match(shared, /export function publicServerError[\s\S]*?"SERVER_ERROR"[\s\S]*?status: 500/);
+
+  const endpoints = [
     "../../functions/api/admin/tool-source.ts",
     "../../functions/api/admin/categories.ts",
     "../../functions/api/admin/source-settings.ts",

@@ -35,7 +35,9 @@ const markdownSanitizeSchema = {
   }
 };
 
-const originalLinkHeadingPattern = "(?:原文链接|Original Link|鍘熸枃閾炬帴)";
+// 第三项是“原文链接”的 UTF-8 字节被按 GBK 解码后的乱码形态，部分历史订阅标题仍保留该写法。
+const originalLinkHeadingPattern =
+  "(?:原文链接|Original Link|\\u9358\\u71b8\\u6783\\u95be\\u70ac\\u5e34)";
 const collapsibleCodeLineThreshold = 6;
 const linkedMarkdownImageClass = "markdown-linked-image";
 const markdownImageRowClass = "markdown-image-row";

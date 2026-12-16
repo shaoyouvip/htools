@@ -2,6 +2,8 @@ import {
   articleFromRow,
   getDatabase,
   json,
+  jsonError,
+  publicServerError,
   type ArticleRow,
   type Env
 } from "../../_shared";
@@ -17,13 +19,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ env, params }) => {
       .first<ArticleRow>();
 
     if (!row) {
-      return json({ error: "Article not found." }, { status: 404 });
+      return jsonError("Article not found.", "NOT_FOUND", { status: 404 });
     }
 
     return json({ article: articleFromRow(row) });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load article.";
-    return json({ error: message }, { status: 500 });
+  } catch {
+    return publicServerError();
   }
 };

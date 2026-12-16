@@ -2,6 +2,7 @@ import {
   createSearchTerms,
   getDatabase,
   json,
+  publicServerError,
   toolFromRow,
   type Env,
   type ToolRow
@@ -41,11 +42,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       { tools: result.results.map(toolFromRow) },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to search tools.";
-    return json(
-      { error: message },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
-    );
+  } catch {
+    return publicServerError({ "Cache-Control": "no-store" });
   }
 };

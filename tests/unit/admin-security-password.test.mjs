@@ -20,7 +20,7 @@ test("password changes rotate the current session and invalidate older tokens", 
     /const \{ sessionSecret, passwordSettings \} = await getAuthSettings\(env\);[\s\S]*timestamp >= passwordUpdatedAt/
   );
   assert.match(api, /Updated admin session token is missing\./);
-  assert.match(app, /localStorage\.setItem\("htools_token", nextToken\)/);
+  assert.match(app, /writeLocalStorage\("htools_token", nextToken\)/);
   assert.match(securityCard, /onTokenChange\(result\.token\)/);
   assert.match(app, /onTokenChange=\{onTokenChange\}/);
 });

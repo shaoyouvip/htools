@@ -4,7 +4,7 @@ import {
   getPublicApiCacheVersion,
   getSiteSettings,
   getUmamiSettings,
-  jsonError,
+  publicServerError,
   type Env
 } from "../_shared";
 
@@ -43,12 +43,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       ttlSeconds: 15,
       waitUntil
     });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unable to load site settings.";
-    return jsonError(message, "SERVER_ERROR", {
-      status: 500,
-      headers: SITE_SETTINGS_HEADERS
-    });
+  } catch {
+    return publicServerError(SITE_SETTINGS_HEADERS);
   }
 };
