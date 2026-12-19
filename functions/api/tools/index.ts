@@ -50,13 +50,17 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       DEFAULT_PAGE_LIMIT,
       MAX_PAGE_LIMIT
     );
-    const pageNumber = readPageNumber(url.searchParams.get("page"));
+    const pageParam = url.searchParams.get("page");
+    const pageNumber = readPageNumber(pageParam);
     const includeCounts = url.searchParams.get("counts") !== "0";
     const cursor = parseCursor(
       url.searchParams.get("cursor"),
       filterKind,
       filterValue
     );
+    if (cursor && pageParam !== null) {
+      throw new InvalidRequestError("cursor and page cannot be used together.");
+    }
     const cacheVersion = await getPublicApiCacheVersion(env);
     const cacheKey = [
       PUBLIC_API_CACHE_KEYS.tools,

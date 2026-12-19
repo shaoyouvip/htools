@@ -184,3 +184,33 @@ test("public article pagination normalizes limits and rejects malformed cursors"
   assert.equal(response.status, 400);
   assert.equal(invalid.calls.length, 0);
 });
+
+test("public article pagination rejects cursor with page and clamps deep offsets", async () => {
+  const cursor = Buffer.from(JSON.stringify({
+    version: 1,
+    category: "",
+    sortKey: articleBase.published_at,
+    id: "article-1"
+  })).toString("base64url");
+
+  for (const page of ["1", "2", "0", ""]) {
+    const mock = createDatabase();
+    const response = await request(
+      `https://example.com/api/articles?counts=0&cursor=${encodeURIComponent(cursor)}&page=${page}`,
+      mock
+    );
+    assert.equal(response.status, 400, page);
+    assert.equal((await response.json()).code, "INVALID_REQUEST");
+    assert.equal(mock.calls.length, 0, page);
+  }
+
+  const deep = createDatabase();
+  const response = await request(
+    "https://example.com/api/articles?limit=50&page=10000&counts=0",
+    deep
+  );
+  const call = listCall(deep);
+  assert.equal(response.status, 200);
+  assert.match(call.sql, /OFFSET \?/);
+  assert.deepEqual(call.binds.slice(-2), [51, 100000]);
+});

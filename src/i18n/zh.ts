@@ -181,6 +181,150 @@ export const zh: Messages = {
     latestArticles: "最新文章",
     moreTools: "更多工具",
     moreArticles: "更多文章",
+    heroStatsTools: "收录工具",
+    heroStatsCategories: "工具分类",
+    heroStatsUpdated: "持续更新",
+    heroStatsLanguages: "界面语言",
+    previewLabel: "工具目录预览",
+    previewSearchPlaceholder: "搜索工具、分类或文章",
+    previewSearchSuggestTitle: "按分类浏览",
+    previewSearchHintSelect: "选择",
+    previewSearchHintOpen: "打开",
+    previewSearchHintClose: "关闭",
+    previewSidebarTitle: "分类",
+    previewAllTools: "全部工具",
+    categoriesMarqueeLabel: "工具分类",
+    marqueeTitle: "按分类浏览，找到趁手的工具",
+    marqueeCardMeta: "查看分类",
+    audienceTitle: "为发现好工具的人而建",
+    audienceDescription:
+      "无论你在找工具、找灵感，还是想让自己的项目被更多人看到，这里都有入口。",
+    audienceCards: [
+      {
+        title: "独立开发者",
+        description:
+          "从收录里快速找到能直接上手的基础设施、效率工具和开源项目，少走弯路。"
+      },
+      {
+        title: "内容创作者",
+        description: "阅读实践文章与资源整理，把工具用在真实的工作流里。"
+      },
+      {
+        title: "开源作者",
+        description: "提交你的项目，让正在寻找同类工具的人更容易发现它。"
+      }
+    ],
+    featuresTitle: "一个站点，覆盖发现、阅读与分享",
+    featuresDescription: "把分散在各处的工具信息整理成可以持续浏览的目录。",
+    features: [
+      {
+        tag: "目录",
+        title: "精选工具库",
+        description:
+          "人工整理的开源与实用互联网项目，按分类持续更新，每个工具都附有清晰的定位说明和直达链接。"
+      },
+      {
+        tag: "浏览",
+        title: "清晰分类与图标",
+        description:
+          "用分类快速缩小范围，每个分类都配有可辨识的图标和工具数量，一眼就能找到需要的方向。"
+      },
+      {
+        tag: "阅读",
+        title: "文章与资源整理",
+        description:
+          "从上手教程到选型笔记，用文章把工具背后的使用方式和实践经验讲清楚，并支持按分类与标签持续阅读。"
+      },
+      {
+        tag: "搜索",
+        title: "快捷搜索",
+        description:
+          "随时按下 Ctrl K 唤起搜索，工具、分类和文章都能即时匹配，键盘上下选择后回车即可打开详情。"
+      },
+      {
+        tag: "提交",
+        title: "开放提交推荐",
+        description:
+          "发现了好项目？填写 GitHub 仓库地址即可自动读取公开信息，确认后通过 Issue 公开提交，审核进度全程透明。"
+      },
+      {
+        tag: "体验",
+        title: "深色模式与多语言",
+        description:
+          "跟随系统或手动切换浅色与深色主题，界面支持简体中文与英文，切换后会记住你的选择。"
+      }
+    ],
+    featureAllCategories: "全部分类",
+    featureCategoryTools: (count) => `${count} 个工具`,
+    featureSubmitRepo: "仓库地址",
+    featureSubmitName: "名称",
+    featureSubmitCategory: "分类",
+    featureSubmitDescription: "简介",
+    featureSubmitHint: "提交前会在 GitHub 由你确认",
+    latestToolsDescription: "最近收录的工具，持续更新。",
+    latestArticlesDescription: "教程、公告与资源整理，帮助你把工具用起来。",
+    faqTitle: "常见问题",
+    faqItems: (siteName) => [
+      {
+        question: `${siteName} 是什么？`,
+        answer: `${siteName} 是一个开源的在线工具导航与内容平台，用来收集、整理和展示好用的互联网项目，也支持发布文章、聚合 RSS 订阅并把内容推送到 Telegram。\n\n它基于 React、TypeScript 和 Cloudflare Pages Functions 构建，数据存放在 Cloudflare D1，不需要自己维护传统服务器。前台负责浏览、搜索和提交工具，后台负责管理工具、文章、订阅源、站点设置与数据备份。`
+      },
+      {
+        question: `${siteName} 是开源的吗？可以自己部署吗？`,
+        answer: `是的。${siteName} 基于 MIT 协议开源，源码托管在 GitHub（shaoyouvip/htools），你可以自由查看、修改并部署自己的版本。\n\n部署只需要一个 Cloudflare 账号：Fork 或导入仓库后连接 Cloudflare Pages，创建 D1 数据库并绑定为 DB，再配置管理员密码等环境变量即可。首次访问接口时会自动初始化或升级数据表，不需要手动执行迁移。`
+      },
+      {
+        question: `使用 ${siteName} 需要付费吗？`,
+        answer: `不需要。项目本身开源免费，浏览目录、阅读文章和提交工具推荐都不收费，登录只用于管理后台。\n\n自己部署时，所有数据都保存在你自己的 Cloudflare 账号下，可能产生的费用仅来自 Cloudflare Pages、D1 等服务的用量，具体以 Cloudflare 的套餐规则为准。`
+      },
+      {
+        question: "怎样推荐或提交一个工具？",
+        answer:
+          "打开“提交工具”页面，填写项目地址、名称、简介和分类即可。如果填写的是 GitHub 仓库地址，系统会自动读取仓库的公开信息，省去手动录入。\n\n提交前会先检查项目是否已经收录；确认未收录后，会带着整理好的内容跳转到 GitHub 创建公开 Issue，由维护者审核后决定是否收录，整个过程公开透明。"
+      },
+      {
+        question: "后台可以管理哪些内容？",
+        answer:
+          "后台提供完整的工具与内容管理：工具分类与分类图标、工具详情、Markdown 文章、RSS 订阅源以及站点设置都在同一个工作区维护。\n\n订阅源里的内容可以一键转为站内文章；也可以从其他站点导入公开的 /api/htools.json 工具源。数据库默认为空，首次使用可以在后台导入默认工具源或手动添加。"
+      },
+      {
+        question: "可以把内容推送到 Telegram 吗？",
+        answer:
+          "可以。配置好 Telegram Bot Token 后，在后台填写接收目标并测试连接即可开启。工具、文章、订阅内容和自定义消息都能推送到 Telegram，并集中在后台浏览和更新。\n\n为了避免打扰，推送全部由管理员手动触发，不会自动群发。"
+      },
+      {
+        question: "GitHub 集成能做什么？",
+        answer:
+          "添加 GitHub 仓库地址时，系统会自动补全仓库的公开元数据；工具详情页可以展示仓库信息、版本发布记录，以及缓存到站内的 README，访问时不必依赖 GitHub 页面加载。\n\n配置 GITHUB_TOKEN 可以提高服务端读取额度；不配置时会自动回退为匿名读取，功能仍可使用，只是受 GitHub 公开额度限制。"
+      },
+      {
+        question: "AI 功能是必须开启的吗？",
+        answer:
+          "不是。AI 是可选能力：在 Cloudflare Pages 中绑定 Workers AI 后，可以在后台“服务设置”里选择模型，用来生成工具简介、文章摘要和标签，或把常见文档转换为 Markdown。\n\n没有绑定或没有开启时，其他功能不受影响，所有内容仍然可以手动编辑。"
+      },
+      {
+        question: "有访问统计吗？需要接入第三方分析工具吗？",
+        answer:
+          "内置匿名工具分析，不需要额外接入第三方统计服务。系统按北京时间自然日统计工具的访问量和外链点击量，后台可以查看趋势与排行。\n\n统计只记录匿名事件，不用于识别个人身份。"
+      },
+      {
+        question: "支持哪些主题和语言？",
+        answer:
+          "支持浅色、深色和跟随系统三种主题，界面提供简体中文与英文，切换后会记住你的选择。\n\n站点还内置了 sitemap、RSS 与 JSON Feed 等订阅输出，并针对搜索引擎和 AI 代理做了元数据适配。"
+      },
+      {
+        question: "数据可以备份或迁移吗？",
+        answer:
+          "可以。后台提供完整的数据备份与恢复，工具、文章、订阅源和站点设置都可以一起导出保存，换环境时再导入恢复。\n\n公开工具源 /api/htools.json 也可以被其他站点直接导入，方便在多个实例之间同步目录数据。"
+      },
+      {
+        question: "可以在后台修改站点名称和样式吗？",
+        answer:
+          "可以。站点名称、图标、首页文案、分类图标和页脚等都可以在后台设置中调整，前台展示会跟随设置变化，不需要改代码。\n\n例如修改站点名称后，导航、页脚品牌名以及首页常见问题里的名称都会同步更新。"
+      }
+    ],
+    ctaTitle: "准备好发现下一款好工具了吗？",
+    ctaDescription: "现在浏览全部工具，或者把你正在做的项目推荐给更多人。",
     footerDescription: "致力于收录各种开源、好用的互联网项目",
     footerProduct: "产品",
     footerSupport: "支持",
@@ -196,7 +340,15 @@ export const zh: Messages = {
   },
   articlesPage: {
     title: "文章",
-    description: "阅读教程、公告与资源整理，发现更多实用内容。"
+    description: "阅读教程、公告与资源整理，发现更多实用内容。",
+    allPosts: "全部文章",
+    latestPost: "最新文章",
+    showLatestCard: "文章卡片"
+  },
+  toolsPage: {
+    allTools: "全部工具",
+    featuredTool: "精选工具",
+    showFeaturedCard: "精选卡片"
   },
   pagination: {
     label: "分页",
@@ -204,6 +356,10 @@ export const zh: Messages = {
     next: "下一页",
     page: (page) => `第 ${page} 页`,
     more: "更多页码"
+  },
+  categoryScroll: {
+    previous: "向左滚动分类",
+    next: "向右滚动分类"
   },
   publicMeta: {
     aboutDescription: "了解本站的创建背景、收录方向和维护方式。",
@@ -250,7 +406,10 @@ export const zh: Messages = {
     readArticles: "阅读文章与资源整理",
     submitTool: "推荐一个新的开源项目",
     about: "了解本站和项目背景",
-    admin: "进入后台管理"
+    admin: "进入后台管理",
+    hintNavigate: "导航",
+    hintSelect: "选择",
+    hintClose: "关闭"
   },
   theme: {
     light: "浅色",
@@ -280,8 +439,8 @@ export const zh: Messages = {
     description:
       "请提供项目名称、地址、简介和分类，之后前往 GitHub 确认创建 Issue。",
     guideIntroTitle: "一起维护一份实用的工具目录",
-    guideIntroDescription:
-      "HTools 通过 GitHub Issue 接收工具推荐。填写 GitHub 仓库地址后可自动读取公开信息，最终由你前往 GitHub 确认提交；讨论和审核保持公开透明。",
+    guideIntroDescription: (siteName) =>
+      `${siteName} 通过 GitHub Issue 接收工具推荐。填写 GitHub 仓库地址后可自动读取公开信息，最终由你前往 GitHub 确认提交；讨论和审核保持公开透明。`,
     guideTitle: "提交说明",
     guideDescription:
       "提交前请确认项目地址可以公开访问。GitHub 项目会自动读取仓库信息，其他项目可以直接手动填写。",
@@ -289,7 +448,7 @@ export const zh: Messages = {
     guideContentDescription:
       "请核对项目名称、链接、简短说明、标签和最接近的分类；自动读取的内容仍可按实际情况修改。",
     guideReviewTitle: "审核流程",
-    guideReviewDescription:
+    guideReviewDescription: () =>
       "系统会先检查项目是否已收录；未收录时生成 Issue 内容并前往 GitHub，由你确认后公开提交。",
     guideAfterTitle: "补充建议",
     guideAfterDescription:

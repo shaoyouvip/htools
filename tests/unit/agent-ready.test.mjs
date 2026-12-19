@@ -38,7 +38,7 @@ const compiledAgentMd = await compileTypescriptModule(
         `export const cleanArticleDisplayText = (s) => String(s ?? "").trim(); export const getArticleDisplayTitle = (a) => a.title || "Untitled";`
       ).toString("base64")}`,
       "../shared/tool-detail": `data:text/javascript;base64,${Buffer.from(
-        `export const toolPath = (id) => "/tools/" + encodeURIComponent(id); export const toolCategoryPath = (c) => "/tools?category=" + encodeURIComponent(c); export const toolLinks = (t) => t.url ? [{ event: "official_click", url: t.url }] : [];`
+        `export const toolPath = (id) => "/tools/" + encodeURIComponent(id); export const toolCategoryPath = (c) => { const v = String(c || "").trim(); if (!v || v.toLowerCase() === "all" || v === "全部") return "/tools"; if (v === "__admin_featured__" || v.toLowerCase() === "featured" || v === "精选") return "/tools/category/featured"; return "/tools/category/" + encodeURIComponent(v); }; export const toolLinks = (t) => t.url ? [{ event: "official_click", url: t.url }] : [];`
       ).toString("base64")}`
     }
   }

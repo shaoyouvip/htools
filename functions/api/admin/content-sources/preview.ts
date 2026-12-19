@@ -2,6 +2,7 @@ import {
   fetchFeedPreview,
   getDatabase,
   json,
+  readJsonObject,
   requireAdmin,
   resolveContentSourceFetchUrl,
   validateContentSourcePayload,
@@ -17,7 +18,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const payload = validateContentSourcePayload(
-      (await request.json()) as object,
+      await readJsonObject(request),
       { requireCategory: false }
     );
     const db = await getDatabase(env);

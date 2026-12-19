@@ -1,6 +1,7 @@
 import {
   invalidatePublicApiCache,
   json,
+  readJsonObject,
   requireAdmin,
   saveProxySettings,
   writeErrorResponse,
@@ -14,12 +15,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as {
-      enabled?: unknown;
-      baseUrl?: unknown;
-      mode?: unknown;
-      scope?: unknown;
-    };
+    const payload = await readJsonObject(request);
 
     const settings = await saveProxySettings(env, payload);
     await invalidatePublicApiCache(env);

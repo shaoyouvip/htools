@@ -1,6 +1,7 @@
 import {
   getAdminTurnstileSettings,
   json,
+  readJsonObject,
   requireAdmin,
   saveAdminTurnstileEnabled,
   writeErrorResponse,
@@ -25,7 +26,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as { enabled?: unknown };
+    const payload = await readJsonObject(request);
     const settings = await saveAdminTurnstileEnabled(env, payload.enabled === true);
     const siteKey = settings.available ? (env.TURNSTILE_SITE_KEY?.trim() ?? "") : "";
     return json({ settings: { available: settings.available, enabled: settings.enabled, siteKey } });

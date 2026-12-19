@@ -178,6 +178,37 @@ test("tool pagination uses sixteen as the default page size", async () => {
   assert.equal(pageCall(mock).binds.at(-1), 17);
 });
 
+test("tool pagination rejects cursor with page and clamps deep offsets", async () => {
+  const cursor = shared.encodeCursor({
+    version: 2,
+    filterKind: "all",
+    filterValue: "",
+    createdAt: toolBase.created_at,
+    id: "tool-2"
+  });
+
+  for (const page of ["1", "2", "0", ""]) {
+    const mock = createDatabase();
+    const response = await pageRequest(
+      `https://example.com/api/tools?counts=0&cursor=${encodeURIComponent(cursor)}&page=${page}`,
+      mock
+    );
+    assert.equal(response.status, 400, page);
+    assert.equal((await response.json()).code, "INVALID_REQUEST");
+    assert.equal(mock.calls.length, 0, page);
+  }
+
+  const deep = createDatabase();
+  const response = await pageRequest(
+    "https://example.com/api/tools?limit=50&page=10000&counts=0",
+    deep
+  );
+  const call = pageCall(deep);
+  assert.equal(response.status, 200);
+  assert.match(call.sql, /OFFSET \?/);
+  assert.deepEqual(call.binds.slice(-2), [51, 100000]);
+});
+
 test("tool search is independent, escaped, limited, and never cached", async () => {
   const mock = createDatabase({ rows: [{ ...toolBase, id: "tool-search" }] });
   const query = "%_\\";

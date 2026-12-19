@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-react";
 import {
+  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState
 } from "react";
+import { createPortal } from "react-dom";
 import {
   isEventInsideElement,
   useOutsideInteractionDismiss
@@ -42,6 +44,10 @@ export function AdminSelect<T extends string = string>({
   value: T;
 }) {
   const [open, setOpen] = useState(false);
+  const [popover, setPopover] = useState<{
+    inTimeRow: boolean;
+    style: CSSProperties;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -49,9 +55,11 @@ export function AdminSelect<T extends string = string>({
   const listboxId = useId();
   const selectedOption =
     options.find((option) => option.value === value) ?? options[0];
+  const positioned = popover !== null;
 
   const closeMenu = useCallback((restoreFocus = false) => {
     setOpen(false);
+    setPopover(null);
     focusTargetRef.current = null;
     if (restoreFocus) {
       window.requestAnimationFrame(() => triggerRef.current?.focus());
@@ -59,7 +67,9 @@ export function AdminSelect<T extends string = string>({
   }, []);
 
   const isInside = useCallback(
-    (event: Event) => isEventInsideElement(event, rootRef.current),
+    (event: Event) =>
+      isEventInsideElement(event, rootRef.current) ||
+      isEventInsideElement(event, popoverRef.current),
     []
   );
 
@@ -72,6 +82,7 @@ export function AdminSelect<T extends string = string>({
   useEffect(() => {
     if (disabled && open) {
       setOpen(false);
+      setPopover(null);
       focusTargetRef.current = null;
     }
   }, [disabled, open]);
@@ -88,6 +99,75 @@ export function AdminSelect<T extends string = string>({
     document.addEventListener("keydown", handleEscape, true);
     return () => document.removeEventListener("keydown", handleEscape, true);
   }, [open, closeMenu, isInside]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const update = () => {
+      const rect = trigger.getBoundingClientRect();
+      const margin = 8;
+      const gap = 6;
+      const inTimeRow = Boolean(trigger.closest(".admin-datetime-time-row"));
+      const compactTime = Boolean(trigger.closest(".admin-datetime-popover.is-compact"));
+      // 时间面板在矮屏下原本用 42svh 限制分钟列表，弹层挂到 body 后由这里按视口高度换算
+      const limit = inTimeRow
+        ? compactTime
+          ? Math.min(188, window.innerHeight * 0.42)
+          : 188
+        : 260;
+      const spaceBelow = window.innerHeight - rect.bottom - gap - margin;
+      const spaceAbove = rect.top - gap - margin;
+      // 按选项行高估算弹层内容高度，下方放不下完整列表而上方空间更大时向上展开
+      const contentHeight = Math.min(
+        limit,
+        options.length * 36 + Math.max(0, options.length - 1) * 4 + 14
+      );
+      const placeAbove = spaceBelow < contentHeight && spaceAbove > spaceBelow;
+      const maxHeight = Math.min(limit, Math.max(placeAbove ? spaceAbove : spaceBelow, 80));
+      const width = Math.min(Math.max(rect.width, 0), window.innerWidth - margin * 2);
+      const left = Math.min(
+        Math.max(rect.left, margin),
+        Math.max(margin, window.innerWidth - width - margin)
+      );
+      const style: CSSProperties = placeAbove
+        ? {
+            position: "fixed",
+            left,
+            width,
+            bottom: Math.max(margin, window.innerHeight - rect.top + gap),
+            maxHeight
+          }
+        : {
+            position: "fixed",
+            left,
+            width,
+            top: Math.min(Math.max(rect.bottom + gap, margin), window.innerHeight - margin),
+            maxHeight
+          };
+      setPopover((previous) => {
+        if (
+          previous &&
+          previous.inTimeRow === inTimeRow &&
+          previous.style.left === style.left &&
+          previous.style.top === style.top &&
+          previous.style.bottom === style.bottom &&
+          previous.style.width === style.width &&
+          previous.style.maxHeight === style.maxHeight
+        ) {
+          return previous;
+        }
+        return { inTimeRow, style };
+      });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open, options.length]);
 
   useLayoutEffect(() => {
     const list = popoverRef.current;
@@ -112,7 +192,7 @@ export function AdminSelect<T extends string = string>({
     } else {
       targetItem.scrollIntoView({ block: "center" });
     }
-  }, [open, focusSelectedOnOpen]);
+  }, [open, focusSelectedOnOpen, positioned]);
 
   function handleTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (disabled) return;
@@ -146,6 +226,8 @@ export function AdminSelect<T extends string = string>({
     }
 
     if (event.key === "Tab") {
+      // 先把焦点放回触发器再关闭，弹层卸载后焦点不会掉到 body，Tab 从触发器继续原生导航
+      triggerRef.current?.focus();
       closeMenu(false);
       return;
     }
@@ -216,42 +298,46 @@ export function AdminSelect<T extends string = string>({
         />
       </button>
 
-      {open ? (
-        <div
-          aria-label={ariaLabel}
-          aria-labelledby={ariaLabelledBy}
-          className="admin-select-popover"
-          id={listboxId}
-          ref={popoverRef}
-          role="listbox"
-          tabIndex={-1}
-          onKeyDown={handleListboxKeyDown}
-        >
-          {options.map((option) => {
-            const selected = option.value === value;
-            return (
-              <button
-                aria-selected={selected}
-                className={`admin-select-option ${selected ? "is-selected" : ""}`.trim()}
-                data-value={option.value}
-                key={option.value}
-                role="option"
-                type="button"
-                onClick={(event) => {
-                  const keyboard = event.detail === 0;
-                  closeMenu(keyboard);
-                  if (option.value !== value) {
-                    onChange(option.value);
-                  }
-                }}
-              >
-                <span>{option.label}</span>
-                {selected ? <Check aria-hidden="true" size={15} /> : null}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      {open && popover
+        ? createPortal(
+            <div
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabelledBy}
+              className={`admin-select-popover ${popover.inTimeRow ? "is-datetime-time" : ""}`.trim()}
+              id={listboxId}
+              ref={popoverRef}
+              role="listbox"
+              style={popover.style}
+              tabIndex={-1}
+              onKeyDown={handleListboxKeyDown}
+            >
+              {options.map((option) => {
+                const selected = option.value === value;
+                return (
+                  <button
+                    aria-selected={selected}
+                    className={`admin-select-option ${selected ? "is-selected" : ""}`.trim()}
+                    data-value={option.value}
+                    key={option.value}
+                    role="option"
+                    type="button"
+                    onClick={(event) => {
+                      const keyboard = event.detail === 0;
+                      closeMenu(keyboard);
+                      if (option.value !== value) {
+                        onChange(option.value);
+                      }
+                    }}
+                  >
+                    <span>{option.label}</span>
+                    {selected ? <Check aria-hidden="true" size={15} /> : null}
+                  </button>
+                );
+              })}
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

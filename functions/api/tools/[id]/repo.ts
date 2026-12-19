@@ -1,4 +1,5 @@
 import {
+  GitHubMetadataError,
   PUBLIC_API_CACHE_KEYS,
   cachedPublicJson,
   getDatabase,
@@ -24,15 +25,26 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params, w
 
     return await cachedPublicJson(
       request,
-      () => loadGitHubToolMetadata(repository.url, { token: env.GITHUB_TOKEN, cacheBaseUrl: request.url }),
+      () => loadGitHubToolMetadata(repository.url, {
+        token: env.GITHUB_TOKEN,
+        cacheBaseUrl: request.url,
+        requirePublic: true
+      }),
       {
         cacheKey: `${PUBLIC_API_CACHE_KEYS.toolRepo}:${repository.path.toLowerCase()}`,
-        cacheVersion: "1",
+        cacheVersion: "2",
         ttlSeconds: PUBLIC_TOOL_REPO_TTL_SECONDS,
         waitUntil
       }
     );
   } catch (error) {
+    if (error instanceof GitHubMetadataError) {
+      if (error.code === "not_found") return unavailable(404, "not_found");
+      if (error.code === "rate_limited") return unavailable(503, "rate_limited");
+      if (error.code === "timed_out") return unavailable(504, "timed_out");
+      if (error.code === "invalid_url") return unavailable(400, "invalid_request");
+      return unavailable(502, "failed");
+    }
     const message = error instanceof Error ? error.message.toLowerCase() : "";
     if (message.includes("not found")) return unavailable(404, "not_found");
     if (message.includes("rate limit")) return unavailable(503, "rate_limited");

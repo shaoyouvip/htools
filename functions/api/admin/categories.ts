@@ -5,6 +5,7 @@ import {
   json,
   jsonError,
   invalidatePublicApiCache,
+  readJsonObject,
   requireAdmin,
   saveAdminCategorySettings,
   writeErrorResponse,
@@ -50,7 +51,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as Partial<
+    const payload = await readJsonObject(request) as Partial<
       Record<AdminCategoryScope, unknown>
     >;
 
@@ -69,7 +70,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as {
+    const payload = await readJsonObject(request) as {
       action?: unknown;
       category?: unknown;
       scope?: unknown;
@@ -281,23 +282,26 @@ async function deleteCategoryContent(
 
   if (scope === "articles") {
     if (isAllCategory(category)) {
-      await db.prepare("UPDATE content_items SET article_id = NULL").run();
+      const [, deleteResult] = await db.batch([
+        db.prepare("UPDATE content_items SET article_id = NULL"),
+        db.prepare("DELETE FROM articles")
+      ]);
 
-      return getChanges(await db.prepare("DELETE FROM articles").run());
+      return getChanges(deleteResult);
     }
 
-    await db.prepare(
-      `UPDATE content_items
-       SET article_id = NULL
-       WHERE article_id IN (SELECT id FROM articles WHERE category = ?)`
-    )
-      .bind(category)
-      .run();
-    return getChanges(
-      await db.prepare("DELETE FROM articles WHERE category = ?")
+    const [, deleteResult] = await db.batch([
+      db.prepare(
+        `UPDATE content_items
+         SET article_id = NULL
+         WHERE article_id IN (SELECT id FROM articles WHERE category = ?)`
+      )
+        .bind(category),
+      db.prepare("DELETE FROM articles WHERE category = ?")
         .bind(category)
-        .run()
-    );
+    ]);
+
+    return getChanges(deleteResult);
   }
 
   if (scope === "push") {

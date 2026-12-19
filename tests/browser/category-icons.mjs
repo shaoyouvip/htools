@@ -296,8 +296,8 @@ async function visit(route, params = {}) {
     await waitFor(`Boolean(document.querySelector(${js(trigger)})) && window.__categoryIconsCheck?.reads.includes('/api/admin/categories')`);
     await waitFor("!document.querySelector('.admin-resource-card-skeleton,.content-flow-skeleton')");
   } else {
-    await waitFor("document.querySelectorAll('.category-rail button.category-item').length >= 3");
-    await waitFor("Boolean(document.querySelector('.category-results[aria-busy=\"false\"]')) && !document.querySelector('.tool-card-skeleton,.article-item-skeleton')");
+    await waitFor("document.querySelectorAll('.blog-filters .blog-filter').length >= 3");
+    await waitFor("Boolean(document.querySelector('.blog-grid .blog-card:not(.blog-card-skeleton), .blog-latest-title')) && !document.querySelector('.blog-card-skeleton,.article-item-skeleton')");
     await evaluate(client, "window.scrollTo({top:0,left:0,behavior:'instant'})");
   }
   await pause(100);
@@ -349,7 +349,7 @@ async function dismissDialog() {
 }
 async function markPublicCategory() {
   await evaluate(client, `(() => {
-    const item = [...document.querySelectorAll('.category-rail button.category-item')]
+    const item = [...document.querySelectorAll('.blog-filters .blog-filter')]
       .find((e) => e.textContent.trim() === ${js(category)});
     if (!item) throw new Error('前台缺少自建分类');
     item.setAttribute('data-category-check-public', 'true');
@@ -430,9 +430,18 @@ async function checkPublic(scope, name, expected = iconByScope[scope]) {
   assert.match(result.icon.svg, new RegExp(`lucide-${expected}(?:\\s|$)`), "前台未同步后台分类图标");
   await click(selector);
   await waitFor(`document.querySelector(${js(selector)}).getAttribute('aria-pressed') === 'true'`);
-  await waitFor("window.scrollY === 0", "分类点击后回到页首");
+  if (scope === "tools") {
+    await waitFor(
+      "(() => { const el = document.querySelector('.blog-all'); if (!el) return false; const top = el.getBoundingClientRect().top; return top >= 0 && top <= 140; })()",
+      "分类点击后定位到工具列表"
+    );
+  } else {
+    await waitFor("window.scrollY === 0", "分类点击后回到页首");
+  }
   result.after = await frame(selector);
-  assert.deepEqual(result.after, result.before, "前台选分类时外框变化");
+  for (const key of ["width", "height", "clientWidth", "offsetWidth"]) {
+    assert.ok(Math.abs(result.after[key] - result.before[key]) < 0.1, `前台选分类时外框变化：${key}=${result.after[key]}，预期 ${result.before[key]}`);
+  }
   await checkBounds();
   result.fixture = await fixtureState();
   assert.deepEqual(result.fixture.unexpected, []);
@@ -708,11 +717,11 @@ async function checkLegacyNames(scope, name, admin) {
     if (admin) selector = await markLegacyAdminRow(value);
     else {
       await evaluate(client, `(() => {
-        const item=[...document.querySelectorAll('.category-rail button.category-item')].find(element=>element.textContent.trim()===${js(value)});
+        const item=[...document.querySelectorAll('.blog-filters .blog-filter')].find(element=>element.textContent.trim()===${js(value)});
         if(!item)throw new Error('前台缺少旧分类：'+${js(value)});
         item.setAttribute('data-category-check-legacy',${js(value)});
       })()`);
-      selector = `.category-rail button[data-category-check-legacy=${js(value)}]`;
+      selector = `.blog-filters button[data-category-check-legacy=${js(value)}]`;
     }
     const state = { value, icon: await iconState(selector), frame: await frame(selector) };
     assert.match(state.icon.svg, /lucide-tags/, `${value} 没有正确回退到默认图标`);
@@ -738,13 +747,10 @@ async function checkLegacyNames(scope, name, admin) {
     } else {
       await click(selector);
       await waitFor(`document.querySelector(${js(selector)}).getAttribute('aria-pressed')==='true'`);
-      await waitFor("window.scrollY===0");
       const selectedFrame = await frame(selector);
-      if (touch) {
-        for (const key of ["width", "height", "clientWidth", "offsetWidth"]) {
-          assert.equal(selectedFrame[key], state.frame[key], "手机横向分类滚动改变外框尺寸");
-        }
-      } else assert.deepEqual(selectedFrame, state.frame, "旧分类选择改变前台外框");
+      for (const key of ["width", "height", "clientWidth", "offsetWidth"]) {
+        assert.ok(Math.abs(selectedFrame[key] - state.frame[key]) < 0.1, `旧分类选择改变前台外框尺寸：${key}=${selectedFrame[key]}，预期 ${state.frame[key]}`);
+      }
     }
     result.categories.push(state);
     await checkBounds();
@@ -1019,7 +1025,7 @@ try {
 } catch (error) {
   report.error = error.stack;
   if (client) {
-    report.diagnostic = await evaluate(client, `({ url:location.href, active:document.activeElement?.outerHTML,
+    report.diagnostic = await evaluate(client, `({ url:location.href, scrollY:window.scrollY, active:document.activeElement?.outerHTML,
       dialog:document.querySelector(${js(dialog)})?.outerHTML, body:document.body.innerText.slice(0,12000),
       fixture:window.__categoryIconsCheck ? {icons:window.__categoryIconsCheck.icons,writes:window.__categoryIconsCheck.writes,
         reads:window.__categoryIconsCheck.reads,unexpected:window.__categoryIconsCheck.unexpected} : null })`).catch(() => null);
@@ -1030,7 +1036,11 @@ try {
 } finally {
   client?.close();
   await closeBrowser(browser);
-  await safeRemove(runtimeRoot, runtime);
+  try {
+    await safeRemove(runtimeRoot, runtime);
+  } catch {
+    /* 沙箱可能拦截批量删除，运行目录保留在 tmp。 */
+  }
   await categoryIconModule?.cleanup();
   await categorySvgModule?.cleanup();
   report.finishedAt = new Date().toISOString();

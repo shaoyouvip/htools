@@ -6,6 +6,8 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -22,6 +24,9 @@ import { SITE_LOGO_FALLBACK_DATA_URL } from "./site-logo-fallback";
 import { getEffectiveTags } from "../shared/effective-tags";
 
 export const SiteSettingsContext = createContext<SiteSettings | undefined>(undefined);
+
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export function useSiteSettings() {
   const settings = useContext(SiteSettingsContext);
@@ -186,6 +191,20 @@ export function SkeletonVisibility({
   return <>{children}</>;
 }
 
+function readCompactTagFitCount(rowId: string, fallback: number) {
+  if (typeof document === "undefined") return fallback;
+  const shell = Array.from(document.querySelectorAll<HTMLElement>(".tag-row-shell")).find(
+    (element) => element.dataset.tagRowId === rowId
+  );
+  const row = shell?.querySelector<HTMLElement>(".tag-row:not(.tag-row-measure)");
+  if (!row) return fallback;
+  let count = 0;
+  for (const child of Array.from(row.children)) {
+    if (child.classList.contains("tag") && !child.classList.contains("tag-more")) count += 1;
+  }
+  return Math.min(count, fallback);
+}
+
 export function CompactTagRow({
   fallbackCategory = "",
   tags,
@@ -199,14 +218,17 @@ export function CompactTagRow({
     () => getEffectiveTags(tags, fallbackCategory),
     [fallbackCategory, tags]
   );
+  const rowId = useId();
   const rowRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
-  const [fitCount, setFitCount] = useState(displayTags.length);
+  const [fitCount, setFitCount] = useState(() =>
+    readCompactTagFitCount(rowId, displayTags.length)
+  );
   const visibleLimit = maxVisibleCount ?? fitCount;
   const visibleTags = displayTags.slice(0, Math.min(visibleLimit, displayTags.length));
   const hiddenCount = Math.max(displayTags.length - visibleTags.length, 0);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (maxVisibleCount !== undefined) {
       return;
     }
@@ -271,7 +293,7 @@ export function CompactTagRow({
   }, [displayTags, maxVisibleCount]);
 
   return (
-    <div className="tag-row-shell">
+    <div className="tag-row-shell" data-tag-row-id={rowId}>
       <div className="tag-row" ref={rowRef}>
         {visibleTags.map((tag, index) => {
           const displayTag = tag.trim().replace(/^#+/, "");

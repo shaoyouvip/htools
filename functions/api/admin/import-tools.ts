@@ -1,10 +1,12 @@
 import {
+  buildBatchedInsertStatements,
   createId,
   badRequest,
   getDatabase,
   invalidatePublicApiCache,
   json,
   jsonError,
+  readJsonObject,
   requireAdmin,
   validateToolPayload,
   type Env,
@@ -25,6 +27,56 @@ type StoredToolKey = {
 };
 
 const MAX_IMPORT_TOOLS = 1000;
+const IMPORT_TOOL_COLUMNS = [
+  "id", "name", "description", "url", "demo_url", "image", "category",
+  "tags", "github_language", "github_license", "featured", "created_at",
+  "updated_at"
+] as const;
+const IMPORT_UPDATE_BATCH_SIZE = 100;
+
+type ImportUpdateRow = {
+  id: string;
+  name: string;
+  description: string;
+  url: string;
+  demo_url: string;
+  image: string;
+  category: string;
+  tags: string;
+  github_language: string;
+  github_license: string;
+  featured: number;
+  updated_at: string;
+};
+
+function buildImportUpdateStatements(
+  db: D1Database,
+  rows: ImportUpdateRow[]
+) {
+  const statements: D1PreparedStatement[] = [];
+  for (let index = 0; index < rows.length; index += IMPORT_UPDATE_BATCH_SIZE) {
+    const chunk = rows.slice(index, index + IMPORT_UPDATE_BATCH_SIZE);
+    statements.push(
+      db.prepare(
+        `UPDATE tools SET
+           name = json_extract(incoming.value, '$.name'),
+           description = json_extract(incoming.value, '$.description'),
+           url = json_extract(incoming.value, '$.url'),
+           demo_url = json_extract(incoming.value, '$.demo_url'),
+           image = json_extract(incoming.value, '$.image'),
+           category = json_extract(incoming.value, '$.category'),
+           tags = json_extract(incoming.value, '$.tags'),
+           github_language = json_extract(incoming.value, '$.github_language'),
+           github_license = json_extract(incoming.value, '$.github_license'),
+           featured = json_extract(incoming.value, '$.featured'),
+           updated_at = json_extract(incoming.value, '$.updated_at')
+         FROM json_each(?) AS incoming
+         WHERE tools.id = json_extract(incoming.value, '$.id')`
+      ).bind(JSON.stringify(chunk))
+    );
+  }
+  return statements;
+}
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
@@ -36,7 +88,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   let prepared: ReturnType<typeof prepareImportTools>;
 
   try {
-    const payload = (await request.json()) as { tools?: unknown; mode?: unknown };
+    const payload = await readJsonObject(request);
     mode = readMode(payload.mode);
     prepared = prepareImportTools(readImportTools(payload.tools));
   } catch (error) {
@@ -52,7 +104,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     const existingIds = new Set(existing.results.map((row) => row.id));
     const seenUrls = new Set<string>();
     const seenIds = new Set<string>();
-    const statements: D1PreparedStatement[] = [];
+    const updateRows: ImportUpdateRow[] = [];
+    const insertRows: unknown[][] = [];
     let imported = 0;
     let updated = 0;
     let skipped = 0;
@@ -75,27 +128,20 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       }
 
       if (existingTool && mode === "upsert") {
-        statements.push(
-          db.prepare(
-            `UPDATE tools
-             SET name = ?, description = ?, url = ?, demo_url = ?, image = ?, category = ?,
-                 tags = ?, github_language = ?, github_license = ?, featured = ?, updated_at = ?
-             WHERE id = ?`
-          ).bind(
-            item.payload.name,
-            item.payload.description,
-            item.payload.url,
-            item.payload.demoUrl,
-            item.payload.image,
-            item.payload.category,
-            JSON.stringify(item.payload.tags),
-            item.payload.githubLanguage,
-            item.payload.githubLicense,
-            item.payload.featured ? 1 : 0,
-            item.updatedAt ?? existingTool.updated_at,
-            existingTool.id
-          )
-        );
+        updateRows.push({
+          id: existingTool.id,
+          name: item.payload.name,
+          description: item.payload.description,
+          url: item.payload.url,
+          demo_url: item.payload.demoUrl,
+          image: item.payload.image,
+          category: item.payload.category,
+          tags: JSON.stringify(item.payload.tags),
+          github_language: item.payload.githubLanguage,
+          github_license: item.payload.githubLicense,
+          featured: item.payload.featured ? 1 : 0,
+          updated_at: item.updatedAt ?? existingTool.updated_at
+        });
         updated += 1;
         continue;
       }
@@ -107,30 +153,28 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
         new Date().toISOString()
       );
       seenIds.add(id);
-      statements.push(
-        db.prepare(
-          `INSERT INTO tools
-            (id, name, description, url, demo_url, image, category, tags,
-             github_language, github_license, featured, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).bind(
-          id,
-          item.payload.name,
-          item.payload.description,
-          item.payload.url,
-          item.payload.demoUrl,
-          item.payload.image,
-          item.payload.category,
-          JSON.stringify(item.payload.tags),
-          item.payload.githubLanguage,
-          item.payload.githubLicense,
-          item.payload.featured ? 1 : 0,
-          timestamps.createdAt,
-          timestamps.updatedAt
-        )
-      );
+      insertRows.push([
+        id,
+        item.payload.name,
+        item.payload.description,
+        item.payload.url,
+        item.payload.demoUrl,
+        item.payload.image,
+        item.payload.category,
+        JSON.stringify(item.payload.tags),
+        item.payload.githubLanguage,
+        item.payload.githubLicense,
+        item.payload.featured ? 1 : 0,
+        timestamps.createdAt,
+        timestamps.updatedAt
+      ]);
       imported += 1;
     }
+
+    const statements = [
+      ...buildImportUpdateStatements(db, updateRows),
+      ...buildBatchedInsertStatements(db, "tools", IMPORT_TOOL_COLUMNS, insertRows)
+    ];
 
     if (statements.length) {
       await db.batch(statements);

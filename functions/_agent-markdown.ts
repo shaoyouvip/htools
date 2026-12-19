@@ -151,10 +151,18 @@ export async function renderHomeMarkdown(request: Request, env: Env): Promise<st
   return `${lines.join("\n")}\n`;
 }
 
-export async function renderToolsListMarkdown(request: Request, env: Env): Promise<string> {
-  const url = new URL(request.url);
-  const category = (url.searchParams.get("category") ?? "").trim().slice(0, 48);
-  const featured = url.searchParams.get("featured") === "1";
+export async function renderToolsListMarkdown(
+  request: Request,
+  env: Env,
+  categoryOverride?: string
+): Promise<string> {
+  const rawCategory = (categoryOverride ?? "").trim().slice(0, 48);
+  const normalizedCategory = rawCategory.toLowerCase();
+  const featured =
+    normalizedCategory === "featured" ||
+    rawCategory === "精选";
+  const all = normalizedCategory === "all" || rawCategory === "全部";
+  const category = featured || all ? "" : rawCategory;
   const identity = await loadPublicSiteIdentity(env);
   let tools: ReturnType<typeof toolFromRow>[] = [];
 
@@ -178,7 +186,7 @@ export async function renderToolsListMarkdown(request: Request, env: Env): Promi
   const lines: string[] = [
     `# ${heading}`,
     "",
-    `- Directory URL: ${createPublicUrl(request.url, category ? toolCategoryPath(category) : "/tools")}`,
+    `- Directory URL: ${createPublicUrl(request.url, featured ? toolCategoryPath("featured") : category ? toolCategoryPath(category) : "/tools")}`,
     `- JSON API: ${createPublicUrl(request.url, "/api/tools")}`,
     `- Count shown: ${tools.length}`,
     ""
@@ -193,9 +201,15 @@ export async function renderToolsListMarkdown(request: Request, env: Env): Promi
   return `${lines.join("\n")}\n`;
 }
 
-export async function renderArticlesListMarkdown(request: Request, env: Env): Promise<string> {
-  const url = new URL(request.url);
-  const category = (url.searchParams.get("category") ?? "").trim().slice(0, 48);
+export async function renderArticlesListMarkdown(
+  request: Request,
+  env: Env,
+  categoryOverride?: string
+): Promise<string> {
+  const rawCategory = (categoryOverride ?? "").trim().slice(0, 48);
+  const normalizedCategory = rawCategory.toLowerCase();
+  const category =
+    normalizedCategory === "all" || rawCategory === "全部" ? "" : rawCategory;
   const identity = await loadPublicSiteIdentity(env);
   let articles: ReturnType<typeof articleFromRow>[] = [];
 
@@ -227,7 +241,7 @@ export async function renderArticlesListMarkdown(request: Request, env: Env): Pr
   const lines: string[] = [
     `# ${identity.name} · ${category ? `Articles (${category})` : "Articles"}`,
     "",
-    `- Articles URL: ${createPublicUrl(request.url, "/articles")}`,
+    `- Articles URL: ${createPublicUrl(request.url, category ? `/articles/category/${encodeURIComponent(category)}` : "/articles")}`,
     `- JSON API: ${createPublicUrl(request.url, "/api/articles")}`,
     `- Count shown: ${articles.length}`,
     ""

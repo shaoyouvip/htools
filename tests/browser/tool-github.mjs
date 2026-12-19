@@ -117,7 +117,7 @@ export async function checkPublicGitHub({client,origin,post,auth,state,tap,visib
     const resourceRows=await evaluate(client,"[...document.querySelectorAll('.tool-resource-row')].map(row=>({label:row.querySelector('strong')?.textContent.trim(),href:row.href}))");
     assert.equal(resourceRows.length,1);assert.equal(resourceRows[0].href,github);
     const categoryLinks=await evaluate(client,"[...document.querySelectorAll('.tool-detail-trail a,.tool-detail-badges a,.tool-detail-taxonomy a')].map(a=>a.href)");
-    assert.equal(categoryLinks.length,3);assert.ok(categoryLinks.every(link=>new URL(link).searchParams.get('category')===category));
+    assert.equal(categoryLinks.length,3);assert.ok(categoryLinks.every(link=>decodeURIComponent(new URL(link).pathname)==='/tools/category/'+category));
     await tap('#tab-readme',touch);await visible('#panel-readme .tool-readme-skeleton .article-body-skeleton');
     if(touch){
       await visible('.tool-readme-state button:disabled');
@@ -139,10 +139,10 @@ export async function checkPublicGitHub({client,origin,post,auth,state,tap,visib
     for(const type of ['keyDown','keyUp'])await client.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
     await until(()=>evaluate(client,"document.activeElement.id==='tab-readme' && !document.querySelector('#panel-readme').hidden"),'README 键盘切换');
     assert.equal(state.docs,reads);assert.ok(await evaluate(client,"document.documentElement.scrollWidth <= innerWidth+1"));await screenshot('github-readme-'+width);
-    await tap(touch?'.tool-detail-badges a':'.tool-detail-trail a',touch);await visible('.tool-grid .tool-title-link');
-    const filtered=()=>evaluate(client,`new URLSearchParams(location.search).get('category')===${JSON.stringify(category)} && document.querySelector('.category-rail [aria-pressed="true"]')?.textContent.trim()===${JSON.stringify(category)} && document.querySelectorAll('.tool-grid .tool-title-link').length===1 && document.querySelector('.tool-grid .tool-title-link')?.textContent.trim()==='Repo fixture'`);
+    await tap(touch?'.tool-detail-badges a':'.tool-detail-trail a',touch);await visible('.blog-grid .blog-card-title');
+    const filtered=()=>evaluate(client,`decodeURIComponent(location.pathname)===${JSON.stringify('/tools/category/' + category)} && document.querySelector('.blog-filter[aria-pressed="true"]')?.textContent.trim()===${JSON.stringify(category)} && document.querySelectorAll('.blog-grid .blog-card-title').length===1 && document.querySelector('.blog-grid .blog-card-title')?.textContent.trim()==='Repo fixture'`);
     await until(filtered,'点击分类后只显示对应工具');await navigate(client,categoryLinks[0]);await until(filtered,'刷新保留分类');
-    await tap('.category-rail .category-item:first-child',touch);await until(()=>evaluate(client,"!new URLSearchParams(location.search).has('category') && document.querySelectorAll('.tool-grid .tool-title-link').length===2"),'清除分类');
+    await evaluate(client,`(() => { const btn = [...document.querySelectorAll('.blog-filter')].find((el) => /^(全部|All)$/.test(el.textContent.trim())); if (!btn) return false; btn.click(); return true; })()`);await until(()=>evaluate(client,"location.pathname==='/tools' && !location.search && document.querySelectorAll('.blog-grid .blog-card-title').length===2"),'清除分类');
     await evaluate(client,'history.back()');await until(filtered,'后退恢复分类');
     console.log(`[通过] ${width}：所有者头像、五项仓库信息、README 按需加载、相对资源、键盘切换和分类往返`);
   }

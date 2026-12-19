@@ -1,5 +1,5 @@
 import { CategoryIconCapacityError, getCategoryIconSettings, saveCategoryIconSettings } from "../../_category-icons";
-import { invalidatePublicApiCache, json, jsonError, requireAdmin, writeErrorResponse, type Env } from "../../_shared";
+import { invalidatePublicApiCache, json, jsonError, readJsonObject, requireAdmin, writeErrorResponse, type Env } from "../../_shared";
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
@@ -15,7 +15,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
   if (unauthorized) return unauthorized;
   try {
-    const icons = await saveCategoryIconSettings(env, await request.json());
+    const icons = await saveCategoryIconSettings(env, await readJsonObject(request));
     await invalidatePublicApiCache(env);
     return json({ icons });
   } catch (error) {

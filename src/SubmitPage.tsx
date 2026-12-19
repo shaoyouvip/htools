@@ -13,7 +13,8 @@ import {
   loadBrowserGitHubMetadata
 } from "./github-metadata";
 import type { Locale, Messages } from "./i18n";
-import { PublicGlowAction } from "./shared-ui";
+import { PublicGlowAction, useSiteSettings } from "./shared-ui";
+import { PageHeroDecor } from "./components/PageHeroDecor";
 import {
   buildGitHubIssueUrl,
   checkSubmissionUrl,
@@ -22,6 +23,7 @@ import {
 } from "./submit-api";
 import { getGitHubRepoPath } from "./tool-helpers";
 import { removeLocalStorage } from "./safe-browser";
+import { getSiteDisplayName } from "./site-helpers";
 import type { SubmissionInput } from "./types";
 
 const LEGACY_SUBMISSION_DRAFT_KEY = "htools-submission-draft-v1";
@@ -58,6 +60,7 @@ export default function SubmitPage({
     category: categories[0]?.value ?? "Other Tools",
     tags: []
   });
+  const siteName = getSiteDisplayName(useSiteSettings());
   const [tagText, setTagText] = useState("");
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [settings, setSettings] = useState<SubmissionSettings | null>(null);
@@ -393,7 +396,8 @@ export default function SubmitPage({
   return (
     <main className="category-page public-page public-submit-page">
       <section className="category-page-hero">
-        <div>
+        <PageHeroDecor variant="submit" />
+        <div className="public-hero-copy">
           <h1>{t.submitPage.heading}</h1>
           <p>{t.submitPage.description}</p>
         </div>
@@ -517,12 +521,12 @@ export default function SubmitPage({
         <section className="submit-guide-section">
           <div className="submit-guide-intro">
             <h2>{t.submitPage.guideIntroTitle}</h2>
-            <p>{t.submitPage.guideIntroDescription}</p>
+            <p>{t.submitPage.guideIntroDescription(siteName)}</p>
           </div>
           <div className="submit-guide-grid">
             <InfoPanel title={t.submitPage.guideTitle} description={t.submitPage.guideDescription} />
             <InfoPanel title={t.submitPage.guideContentTitle} description={t.submitPage.guideContentDescription} />
-            <InfoPanel title={t.submitPage.guideReviewTitle} description={t.submitPage.guideReviewDescription} />
+            <InfoPanel title={t.submitPage.guideReviewTitle} description={t.submitPage.guideReviewDescription(siteName)} />
             <InfoPanel title={t.submitPage.guideAfterTitle} description={t.submitPage.guideAfterDescription} />
           </div>
         </section>

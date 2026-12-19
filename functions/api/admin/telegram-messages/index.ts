@@ -3,7 +3,7 @@ import {
   readTelegramResourceType,
   writeTelegramErrorResponse
 } from "../../../_telegram";
-import { json, requireAdmin, type Env } from "../../../_shared";
+import { json, readPageLimit, requireAdmin, type Env } from "../../../_shared";
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
@@ -18,14 +18,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       typeValue === "custom"
       ? readTelegramResourceType(typeValue)
       : null;
-    const limitParam = url.searchParams.get("limit");
-    const limitValue = limitParam === null ? undefined : Number(limitParam);
+    const limit = readPageLimit(url.searchParams.get("limit"), 30, 50);
     return json(
       await listTelegramPushRecords(env, url.origin, {
         cursor: url.searchParams.get("cursor"),
-        limit: limitValue !== undefined && Number.isSafeInteger(limitValue)
-          ? limitValue
-          : undefined,
+        limit,
         query: url.searchParams.get("q") ?? "",
         resourceType,
         category: url.searchParams.get("category"),

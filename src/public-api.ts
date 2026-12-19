@@ -90,6 +90,7 @@ export async function loadArticles(options: {
   cursor?: string | null;
   includeCounts?: boolean;
   limit?: number;
+  offset?: number;
   page?: number;
   signal?: AbortSignal;
 } = {}): Promise<PublicArticlesPage> {
@@ -97,6 +98,7 @@ export async function loadArticles(options: {
   if (options.category) searchParams.set("category", options.category);
   if (options.cursor) searchParams.set("cursor", options.cursor);
   if (options.limit !== undefined) searchParams.set("limit", String(options.limit));
+  if (options.offset !== undefined) searchParams.set("offset", String(options.offset));
   if (options.page !== undefined) searchParams.set("page", String(options.page));
   if (options.includeCounts === false) searchParams.set("counts", "0");
   const query = searchParams.toString();

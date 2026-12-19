@@ -6,7 +6,8 @@ import {
   loadPublicArticles,
   loadPublicSiteIdentity,
   normalizePublicHttpUrl,
-  parsePublicArticleTags
+  parsePublicArticleTags,
+  stripMarkdown
 } from "./_public-discovery";
 
 const JSON_FEED_HEADERS = {
@@ -37,8 +38,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
             id: metadata.url,
             url: metadata.url,
             title: article.title,
-            summary: stripMarkdown(article.summary || article.content),
-            content_text: stripMarkdown(article.content || article.summary),
+            summary: stripMarkdown(article.summary || article.content, 2000),
+            content_text: stripMarkdown(article.content || article.summary, 2000),
             image: metadata.image || undefined,
             date_published: metadata.datePublished || undefined,
             date_modified: metadata.dateModified || undefined,
@@ -52,19 +53,3 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     { headers: JSON_FEED_HEADERS }
   );
 };
-
-function stripMarkdown(value: string) {
-  return value
-    .replace(/`{3,}[\s\S]*?`{3,}/g, " ")
-    .replace(/!\[([^\]]*)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^>\s?/gm, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+(?:#[\p{L}\p{N}_-]+\s*){2,}(?:频道\s*[|｜]\s*聊天)?\s*$/u, "")
-    .replace(/[*_~|]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 2000);
-}

@@ -370,3 +370,46 @@ test("Chinese locale detection compares object identity, not content", () => {
   assert.equal(articleHelpers.isChineseLocaleText(translations.en), false);
   assert.equal(articleHelpers.isChineseLocaleText({ __locale: "zh" }), false);
 });
+
+test("首页文章墙按内容长度把短卡片分散到不同列", () => {
+  const shortArticle = {
+    title: "Skull and Bones Deluxe Edition",
+    summary: "Free Now to 2026-12-17T16:00:00.000Z"
+  };
+  const mediumArticle = {
+    title: "Bad Cheese",
+    summary: "is a psychological horror inspired by the eerie charm of 1920s animation. ".repeat(4)
+  };
+  const longArticle = (id) => ({
+    id,
+    title: "com 域名 11 月 1 日要涨价，我把续费直接拉满到了 2036 年",
+    summary: "这篇文章介绍了 .com 域名即将到来的新一轮涨价。".repeat(10)
+  });
+  const articles = [shortArticle, mediumArticle, longArticle(1), longArticle(2), longArticle(3), longArticle(4)];
+  const label = (item) => item.id ?? item.title;
+
+  assert.ok(
+    articleHelpers.estimateArticleCardWeight(shortArticle) <
+      articleHelpers.estimateArticleCardWeight(mediumArticle)
+  );
+  assert.ok(
+    articleHelpers.estimateArticleCardWeight(mediumArticle) <
+      articleHelpers.estimateArticleCardWeight(longArticle(1))
+  );
+
+  const threeColumns = articleHelpers.distributeArticleWallColumns(articles, 3);
+  assert.deepEqual(threeColumns.map((column) => column.map(label)), [
+    ["Skull and Bones Deluxe Edition", 2],
+    ["Bad Cheese", 3],
+    [1, 4]
+  ]);
+
+  const twoColumns = articleHelpers.distributeArticleWallColumns(articles, 2);
+  assert.deepEqual(twoColumns.map((column) => column.map(label)), [
+    ["Skull and Bones Deluxe Edition", 1, 3],
+    ["Bad Cheese", 2, 4]
+  ]);
+
+  const singleColumn = articleHelpers.distributeArticleWallColumns(articles, 1);
+  assert.deepEqual(singleColumn, [articles]);
+});

@@ -11,6 +11,7 @@ import {
   type ToolRow
 } from "./_shared";
 import { getEffectiveTags } from "../shared/effective-tags";
+import { parseGitHubRepoPath } from "../shared/github-repo";
 
 const TELEGRAM_SETTINGS_KEY = "telegram_settings";
 const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
@@ -320,7 +321,11 @@ export function writeTelegramErrorResponse(error: unknown, fallback: string) {
   if (message === "Telegram target has changed.") {
     return jsonError(message, "TELEGRAM_TARGET_CHANGED", { status: 409 });
   }
-  if (message === "Tool not found." || message === "Article not found.") {
+  if (
+    message === "Tool not found." ||
+    message === "Article not found." ||
+    message === "Content item not found."
+  ) {
     return jsonError(message, "NOT_FOUND", { status: 404 });
   }
   if (
@@ -2238,7 +2243,7 @@ export async function createTelegramMessageFingerprint(
 }
 
 function createDefaultTelegramMediaUrl(resource: TelegramResource) {
-  const repoPath = resource.type === "tool" ? getGitHubRepoPath(resource.url) : "";
+  const repoPath = resource.type === "tool" ? parseGitHubRepoPath(resource.url) : "";
   const currentImage = getTelegramMediaUrl(resource.image);
 
   if (resource.type === "article" || resource.type === "content") return currentImage;
@@ -2255,19 +2260,6 @@ function createDefaultTelegramMediaUrl(resource: TelegramResource) {
   return resourceUrl
     ? `https://image.thum.io/get/width/1200/crop/720/${resourceUrl}`
     : "";
-}
-
-function getGitHubRepoPath(value: string) {
-  try {
-    const url = new URL(value);
-    if (!["github.com", "www.github.com"].includes(url.hostname.toLowerCase())) return "";
-    const [owner, repository] = url.pathname.split("/").filter(Boolean).slice(0, 2);
-    return owner && repository
-      ? `${owner}/${repository.replace(/\.git$/i, "")}`
-      : "";
-  } catch {
-    return "";
-  }
 }
 
 function isGeneratedPreviewUrl(value: string) {

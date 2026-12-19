@@ -24,7 +24,7 @@ test("major API business failures return stable error codes", async () => {
 test("duplicate checks return only a boolean without exposing tool details", async () => {
   const submissionCheck = await read("../../functions/api/submission-check.ts");
 
-  assert.match(submissionCheck, /return json\([\s\S]*?\{ exists \}/);
+  assert.match(submissionCheck, /return json\(\{ exists: [^}]+ \}\);/);
   assert.doesNotMatch(submissionCheck, /existingTool|tool\.name|tool\.url\s*[,}]/);
 });
 

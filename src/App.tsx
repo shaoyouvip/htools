@@ -4,6 +4,9 @@ import {
   AtSign,
   BadgeCheck,
   Boxes,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   Clock3,
   Coffee,
@@ -19,6 +22,7 @@ import {
   Rss,
   Search,
   Send,
+  Shield,
   Sparkles,
   Star,
   UserRound,
@@ -27,6 +31,7 @@ import {
 } from "lucide-react";
 import { Facebook, Github, Instagram, Linkedin, Twitter, Youtube } from "./components/BrandIcons";
 import {
+  CSSProperties,
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -38,23 +43,26 @@ import {
   useCallback,
   useEffect,
   useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   cleanArticleDisplayText,
+  distributeArticleWallColumns,
   getArticleDisplayTitle,
   getArticleText
 } from "./article-helpers";
 import {
   createToolPreviewSource,
+  createToolSiteIconPath,
   getCategoryLabel,
+  getPublicToolRepo,
   getToolInitials,
   normalizeHttpUrlInput,
-  parseArticleTagsInput,
-  usesGitHubOpenGraphPreview
+  parseArticleTagsInput
 } from "./tool-helpers";
 import { useLoadingSkeleton } from "./useLoadingSkeleton";
 import { useOverlayFocusManagement } from "./useOverlayFocusManagement";
@@ -76,7 +84,12 @@ import ArticleDetailContent, {
   ArticleBodySkeleton,
   ArticleDetailContentSkeleton
 } from "./components/ArticleDetailContent";
-import { CategoryRail, DirectoryPagination } from "./components/PublicDirectoryControls";
+import { BlogPagination } from "./components/PublicDirectoryControls";
+import BlogCategoryFilters from "./components/BlogCategoryFilters";
+import { restoreReloadScroll, saveScrollPosition } from "./scroll-restore";
+import { AudienceGlyph, ArticleShowcase, CategoryMarquee, CategoryShowcase, ComfortShowcase, DirectoryShowcase, SearchShowcase, SubmitShowcase, getTilePalette } from "./components/HomeShowcase";
+import { CategoryIcon } from "./components/CategoryIcon";
+import { PageHeroDecor } from "./components/PageHeroDecor";
 import { PublicLoadError } from "./components/PublicLoadError";
 import { createEmptyCategoryIconSettings, normalizeCategoryIconSettings, type CategoryIconSettings } from "./category-icon-settings";
 import {
@@ -92,6 +105,7 @@ import {
   getLegalContentSettings,
   getSiteDisplayName,
   getSiteDocumentTitle,
+  splitMarkdownHero,
   syncDocumentMetadata,
   syncDocumentRobots,
   syncSiteFavicon
@@ -118,14 +132,16 @@ import {
   safeDecodeURIComponent,
   writeLocalStorage
 } from "./safe-browser";
-import type { LegalPageKind } from "./legal-content";
+import { getLegalPageContent, type LegalPageKind } from "./legal-content";
 import {
   DEFAULT_PROXY_MODE,
   DEFAULT_PROXY_SCOPE,
   normalizeProxyBaseUrl,
   normalizeProxyMode,
   normalizeProxyScope,
-  proxifyUrl
+  proxifyUrl,
+  toSafeExternalHref,
+  toSafeHref
 } from "./proxy";
 import type {
   AdminCategorySettings,
@@ -148,7 +164,12 @@ import {
   type ThemeMode,
   type ToastInput
 } from "./admin-helpers";
-import { toolPath } from "../shared/tool-detail";
+import { TOOL_LIST_SECTION_ID, toolPath } from "../shared/tool-detail";
+import {
+  readRecentDestinations,
+  rememberRecentDestination,
+  type RecentDestination
+} from "./search-recent";
 import ToolDetailContent from "./components/ToolDetailContent";
 import SubmitPageContent from "./SubmitPage";
 import { ToastContext } from "./toast-context";
@@ -177,11 +198,85 @@ function preventCardDrag(event: ReactDragEvent<HTMLElement>) {
   event.preventDefault();
 }
 
-function blurActivatedLink(event: ReactMouseEvent<HTMLAnchorElement>) {
-  event.currentTarget.blur();
-}
+type FooterLink = {
+  label: string;
+  href: string;
+};
 
 const SITE_SETTINGS_CACHE_KEY = "htools_site_settings_cache";
+const PROXY_SETTINGS_CACHE_KEY = "htools_proxy_settings_cache";
+
+export type ToolsListBootstrap = {
+  category: string;
+  page: number;
+  items: Tool[];
+  hasMore: boolean;
+  categoryCounts: Record<string, number>;
+  featuredTotal: number;
+  featuredTools: Tool[];
+  settings: AdminCategorySettings;
+  icons: CategoryIconSettings;
+  showFeaturedCard: boolean;
+};
+
+export type ArticlesListBootstrap = {
+  category: string;
+  page: number;
+  items: ArticleSummary[];
+  hasMore: boolean;
+  categoryCounts: Record<string, number>;
+  settings: AdminCategorySettings;
+  icons: CategoryIconSettings;
+  showLatestCard: boolean;
+};
+
+type PageBootstrap = {
+  locale?: Locale;
+  siteSettings?: SiteSettings;
+  proxySettings?: ProxySettings;
+  toolsList?: ToolsListBootstrap;
+  articlesList?: ArticlesListBootstrap;
+};
+
+function readPageBootstrap(): PageBootstrap | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const raw = document.getElementById("page-bootstrap-data")?.textContent;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PageBootstrap | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return {
+      locale: parsed.locale === "zh" || parsed.locale === "en" ? parsed.locale : undefined,
+      siteSettings:
+        parsed.siteSettings && typeof parsed.siteSettings === "object"
+          ? parsed.siteSettings
+          : undefined,
+      proxySettings:
+        parsed.proxySettings && typeof parsed.proxySettings === "object"
+          ? parsed.proxySettings
+          : undefined,
+      toolsList:
+        parsed.toolsList &&
+        typeof parsed.toolsList === "object" &&
+        Array.isArray(parsed.toolsList.items) &&
+        parsed.toolsList.categoryCounts &&
+        typeof parsed.toolsList.categoryCounts === "object"
+          ? parsed.toolsList
+          : undefined,
+      articlesList:
+        parsed.articlesList &&
+        typeof parsed.articlesList === "object" &&
+        Array.isArray(parsed.articlesList.items) &&
+        parsed.articlesList.categoryCounts &&
+        typeof parsed.articlesList.categoryCounts === "object"
+          ? parsed.articlesList
+          : undefined
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readCachedSiteSettings() {
   try {
     const value = readLocalStorage(SITE_SETTINGS_CACHE_KEY);
@@ -202,6 +297,215 @@ function writeCachedSiteSettings(settings: SiteSettings) {
     SITE_SETTINGS_CACHE_KEY,
     JSON.stringify(getEditableSiteSettings(settings))
   );
+}
+
+function normalizeProxySettingsValue(settings: Partial<ProxySettings>): ProxySettings {
+  return {
+    enabled: Boolean(settings.enabled),
+    baseUrl: normalizeProxyBaseUrl(typeof settings.baseUrl === "string" ? settings.baseUrl : ""),
+    mode: normalizeProxyMode(settings.mode),
+    scope: normalizeProxyScope(settings.scope)
+  };
+}
+
+function readCachedProxySettings(): ProxySettings | null {
+  try {
+    const raw = readLocalStorage(PROXY_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ProxySettings> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return normalizeProxySettingsValue(parsed);
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProxySettings(settings: ProxySettings) {
+  // Cache keeps list pages on the same proxied image URLs as the server config,
+  // otherwise images reload once /api/proxy-settings resolves.
+  writeLocalStorage(
+    PROXY_SETTINGS_CACHE_KEY,
+    JSON.stringify(normalizeProxySettingsValue(settings))
+  );
+}
+
+const HOME_LIST_CACHE_KEY = "htools_home_list_cache";
+
+type HomeListCache = {
+  tools?: {
+    items: Tool[];
+    hasMore: boolean;
+    categoryCounts: Record<string, number> | null;
+    featuredTotal: number | null;
+    featuredTools?: Tool[];
+  };
+  articles?: {
+    items: ArticleSummary[];
+    hasMore: boolean;
+  };
+  categories?: {
+    settings: AdminCategorySettings;
+    icons: CategoryIconSettings;
+    counts: Record<string, number>;
+    featuredTotal: number;
+  };
+};
+
+function readHomeListCache(): HomeListCache | null {
+  try {
+    const raw = window.sessionStorage.getItem(HOME_LIST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomeListCache;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeHomeListCache(patch: Partial<HomeListCache>) {
+  try {
+    const current = readHomeListCache() ?? {};
+    window.sessionStorage.setItem(
+      HOME_LIST_CACHE_KEY,
+      JSON.stringify({ ...current, ...patch })
+    );
+  } catch {
+    // sessionStorage 不可用时忽略
+  }
+}
+
+function isInitialHomePath() {
+  return (window.location.pathname.replace(/\/+$/, "") || "/") === "/";
+}
+
+const ARTICLES_LIST_CACHE_KEY = "htools_articles_list_cache";
+
+type ArticlesListCache = {
+  category: string;
+  page: number;
+  latestCard: boolean;
+  items: ArticleSummary[];
+  hasMore: boolean;
+  categoryCounts: Record<string, number> | null;
+  settings: AdminCategorySettings | null;
+  icons: CategoryIconSettings | null;
+};
+
+function readArticlesListCacheForLocation(): ArticlesListCache | null {
+  if (!isArticlesListPath(window.location.pathname)) return null;
+  try {
+    const raw = window.sessionStorage.getItem(ARTICLES_LIST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ArticlesListCache>;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) return null;
+    if (
+      parsed.category !== articleCategoryFromLocation() ||
+      parsed.page !== articlePageFromLocation()
+    ) {
+      return null;
+    }
+    const expectedLatestCard =
+      isAllCategoryValue(parsed.category) &&
+      readLocalStorage(ARTICLES_LATEST_CARD_STORAGE_KEY) !== "0";
+    if (Boolean(parsed.latestCard) !== expectedLatestCard) return null;
+    return {
+      category: parsed.category,
+      page: parsed.page,
+      latestCard: Boolean(parsed.latestCard),
+      items: parsed.items,
+      hasMore: Boolean(parsed.hasMore),
+      categoryCounts: parsed.categoryCounts ?? null,
+      settings: parsed.settings ?? null,
+      icons: parsed.icons ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+
+function patchArticlesListCache(patch: Partial<ArticlesListCache>) {
+  try {
+    const raw = window.sessionStorage.getItem(ARTICLES_LIST_CACHE_KEY);
+    let current: Partial<ArticlesListCache> = {};
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        current = parsed as Partial<ArticlesListCache>;
+      }
+    }
+    window.sessionStorage.setItem(
+      ARTICLES_LIST_CACHE_KEY,
+      JSON.stringify({ ...current, ...patch })
+    );
+  } catch {
+    // sessionStorage 不可用时忽略
+  }
+}
+
+function writeArticlesListCache(cache: Omit<ArticlesListCache, "settings" | "icons">) {
+  patchArticlesListCache(cache);
+}
+
+const TOOLS_LIST_CACHE_KEY = "htools_tools_list_cache";
+
+type ToolsListCache = {
+  category: string;
+  page: number;
+  items: Tool[];
+  hasMore: boolean;
+  categoryCounts: Record<string, number> | null;
+  featuredTotal: number | null;
+  featuredTools: Tool[];
+  settings: AdminCategorySettings | null;
+  icons: CategoryIconSettings | null;
+};
+
+function readToolsListCacheForLocation(): ToolsListCache | null {
+  if (!isToolsListPath(window.location.pathname)) return null;
+  try {
+    const raw = window.sessionStorage.getItem(TOOLS_LIST_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ToolsListCache>;
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) return null;
+    if (
+      parsed.category !== toolCategoryFromLocation() ||
+      parsed.page !== toolPageFromLocation()
+    ) {
+      return null;
+    }
+    return {
+      category: parsed.category,
+      page: parsed.page,
+      items: parsed.items,
+      hasMore: Boolean(parsed.hasMore),
+      categoryCounts: parsed.categoryCounts ?? null,
+      featuredTotal: parsed.featuredTotal ?? null,
+      featuredTools: Array.isArray(parsed.featuredTools) ? parsed.featuredTools : [],
+      settings: parsed.settings ?? null,
+      icons: parsed.icons ?? null
+    };
+  } catch {
+    return null;
+  }
+}
+
+function patchToolsListCache(patch: Partial<ToolsListCache>) {
+  try {
+    const raw = window.sessionStorage.getItem(TOOLS_LIST_CACHE_KEY);
+    let current: Partial<ToolsListCache> = {};
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        current = parsed as Partial<ToolsListCache>;
+      }
+    }
+    window.sessionStorage.setItem(
+      TOOLS_LIST_CACHE_KEY,
+      JSON.stringify({ ...current, ...patch })
+    );
+  } catch {
+    // sessionStorage 不可用时忽略
+  }
 }
 
 const submissionCategories = [
@@ -234,7 +538,11 @@ const submissionCategories = [
   "Other Tools"
 ];
 
-const CATEGORY_PAGE_SIZE = 16;
+export const CATEGORY_PAGE_SIZE = 12;
+export const ARTICLES_PAGE_SIZE = 9;
+export const ARTICLES_FEATURED_EXTRA = 1;
+const TOOLS_FEATURED_CARD_STORAGE_KEY = "htools_tools_featured_card";
+const ARTICLES_LATEST_CARD_STORAGE_KEY = "htools_articles_latest_card";
 const PUBLIC_LIST_REQUEST_TIMEOUT_MS = 15_000;
 const NAV_BURST_PARTICLE_COUNT = 12;
 const NAV_BURST_NAVIGATION_DELAY_MS = 220;
@@ -246,6 +554,7 @@ const DEFAULT_PROXY_SETTINGS: ProxySettings = {
   scope: DEFAULT_PROXY_SCOPE
 };
 const ProxySettingsContext = createContext<ProxySettings>(DEFAULT_PROXY_SETTINGS);
+export { ProxySettingsContext };
 
 function useProxySettings() {
   return useContext(ProxySettingsContext);
@@ -273,9 +582,95 @@ function createArticleHref(slug: string) {
   return `/articles/${encodeURIComponent(slug)}`;
 }
 
+const ARTICLES_LIST_BASE_PATH = "/articles";
+
+export function parseArticlesListPath(pathname: string): { category: string; page: number } | null {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  if (normalized === ARTICLES_LIST_BASE_PATH) return { category: "All", page: 1 };
+
+  const pageMatch = /^\/articles\/page\/(\d+)$/.exec(normalized);
+  if (pageMatch) {
+    const parsedPage = Number(pageMatch[1]);
+    return {
+      category: "All",
+      page:
+        Number.isSafeInteger(parsedPage) && parsedPage > 1
+          ? Math.min(parsedPage, 100000)
+          : 1
+    };
+  }
+
+  const categoryMatch = /^\/articles\/category\/([^/]+)(?:\/page\/(\d+))?$/.exec(normalized);
+  if (categoryMatch) {
+    let rawCategory = "";
+    try {
+      rawCategory = decodeURIComponent(categoryMatch[1]);
+    } catch {
+      rawCategory = "";
+    }
+    const parsedPage = categoryMatch[2] ? Number(categoryMatch[2]) : 1;
+    return {
+      category: normalizeAdminCategoryValue(rawCategory.trim().slice(0, 48)) || "All",
+      page:
+        Number.isSafeInteger(parsedPage) && parsedPage > 1
+          ? Math.min(parsedPage, 100000)
+          : 1
+    };
+  }
+
+  return null;
+}
+
+function isArticlesListPath(pathname: string) {
+  return parseArticlesListPath(pathname) !== null;
+}
+
+function articleListHref(category: string, page: number) {
+  let href = ARTICLES_LIST_BASE_PATH;
+  if (!isAllCategoryValue(category)) href += `/category/${encodeURIComponent(category)}`;
+  if (page > 1) href += `/page/${page}`;
+  return href;
+}
+
+function articleListReturnHref() {
+  if (!document.referrer) return ARTICLES_LIST_BASE_PATH;
+  try {
+    const referrer = new URL(document.referrer);
+    if (referrer.origin !== window.location.origin) return ARTICLES_LIST_BASE_PATH;
+    const parsed = parseArticlesListPath(referrer.pathname);
+    return parsed ? articleListHref(parsed.category, parsed.page) : ARTICLES_LIST_BASE_PATH;
+  } catch {
+    return ARTICLES_LIST_BASE_PATH;
+  }
+}
+
+function articlePageFromLocation() {
+  return parseArticlesListPath(window.location.pathname)?.page ?? 1;
+}
+
+function articleCategoryFromLocation() {
+  return parseArticlesListPath(window.location.pathname)?.category ?? "All";
+}
+
+function writeArticleListLocation(category: string, page: number, replace = false) {
+  const href = articleListHref(category, page);
+  if (href !== `${window.location.pathname}${window.location.search}`) {
+    window.history[replace ? "replaceState" : "pushState"](window.history.state, "", href);
+  }
+}
+
 function scrollPageToTop() {
   window.requestAnimationFrame(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+function scrollToolListIntoView(behavior: ScrollBehavior = "smooth") {
+  window.requestAnimationFrame(() => {
+    document.getElementById(TOOL_LIST_SECTION_ID)?.scrollIntoView({
+      block: "start",
+      behavior
+    });
   });
 }
 
@@ -310,61 +705,197 @@ function LoadingSkeleton({ children }: { children: ReactNode }) {
   return <SkeletonVisibility visible={showSkeleton}>{children}</SkeletonVisibility>;
 }
 
-function toolCategoryFromLocation() {
-  if (window.location.pathname.replace(/\/+$/, "") !== "/tools") return "All";
-  const category = new URLSearchParams(window.location.search).get("category") ?? "";
-  return normalizeAdminCategoryValue(category.trim().slice(0, 48)) || "All";
+const TOOLS_LIST_BASE_PATH = "/tools";
+
+export function parseToolsListPath(pathname: string): { category: string; page: number } | null {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  if (normalized === TOOLS_LIST_BASE_PATH) return { category: "All", page: 1 };
+
+  const pageMatch = /^\/tools\/page\/(\d+)$/.exec(normalized);
+  if (pageMatch) {
+    const parsedPage = Number(pageMatch[1]);
+    return {
+      category: "All",
+      page:
+        Number.isSafeInteger(parsedPage) && parsedPage > 1
+          ? Math.min(parsedPage, 100000)
+          : 1
+    };
+  }
+
+  const categoryMatch = /^\/tools\/category\/([^/]+)(?:\/page\/(\d+))?$/.exec(normalized);
+  if (categoryMatch) {
+    let rawCategory = "";
+    try {
+      rawCategory = decodeURIComponent(categoryMatch[1]);
+    } catch {
+      rawCategory = "";
+    }
+    const parsedPage = categoryMatch[2] ? Number(categoryMatch[2]) : 1;
+    return {
+      category: normalizeAdminCategoryValue(rawCategory.trim().slice(0, 48)) || "All",
+      page:
+        Number.isSafeInteger(parsedPage) && parsedPage > 1
+          ? Math.min(parsedPage, 100000)
+          : 1
+    };
+  }
+
+  return null;
 }
 
-function writeToolCategoryToLocation(category: string, replace = false) {
-  const url = new URL(window.location.href);
-  if (isAllCategoryValue(category)) url.searchParams.delete("category");
-  else url.searchParams.set("category", category);
-  if (url.href !== window.location.href) window.history[replace ? "replaceState" : "pushState"](window.history.state, "", url);
+function isToolsListPath(pathname: string) {
+  return parseToolsListPath(pathname) !== null;
+}
+
+function toolListHref(category: string, page: number) {
+  let href = TOOLS_LIST_BASE_PATH;
+  if (!isAllCategoryValue(category)) {
+    const slug = isFeaturedCategoryValue(category)
+      ? "featured"
+      : encodeURIComponent(category);
+    href += `/category/${slug}`;
+  }
+  if (page > 1) href += `/page/${page}`;
+  return href;
+}
+
+function toolListReturnHref() {
+  if (!document.referrer) return TOOLS_LIST_BASE_PATH;
+  try {
+    const referrer = new URL(document.referrer);
+    if (referrer.origin !== window.location.origin) return TOOLS_LIST_BASE_PATH;
+    const parsed = parseToolsListPath(referrer.pathname);
+    return parsed ? toolListHref(parsed.category, parsed.page) : TOOLS_LIST_BASE_PATH;
+  } catch {
+    return TOOLS_LIST_BASE_PATH;
+  }
+}
+
+function initialToolDetailBackHref() {
+  try {
+    const raw = document.getElementById("tool-detail-data")?.textContent;
+    if (raw) {
+      const data = JSON.parse(raw) as { backHref?: unknown };
+      if (typeof data.backHref === "string" && data.backHref.startsWith("/")) {
+        return data.backHref;
+      }
+    }
+  } catch {
+    /* 损坏的页面数据回退到来源页判断。 */
+  }
+  return toolListReturnHref();
+}
+
+function toolPageFromLocation() {
+  return parseToolsListPath(window.location.pathname)?.page ?? 1;
+}
+
+function toolCategoryFromLocation() {
+  return parseToolsListPath(window.location.pathname)?.category ?? "All";
+}
+
+function writeToolListLocation(category: string, page: number, replace = false) {
+  const href = toolListHref(category, page);
+  if (href !== `${window.location.pathname}${window.location.search}`) {
+    window.history[replace ? "replaceState" : "pushState"](window.history.state, "", href);
+  }
 }
 
 export function App() {
-  const cachedSiteSettings = readCachedSiteSettings();
-  const [tools, setTools] = useState<Tool[]>([]);
-  const [articles, setArticles] = useState<ArticleSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isToolsLoadingMore, setIsToolsLoadingMore] = useState(false);
-  const [toolHasMore, setToolHasMore] = useState(false);
-  const [toolPage, setToolPage] = useState(1);
-  const [toolCategoryCounts, setToolCategoryCounts] = useState<Record<string, number> | null>(
-    null
+  const pageBootstrap = readPageBootstrap();
+  const cachedSiteSettings = pageBootstrap?.siteSettings ?? readCachedSiteSettings();
+  const cachedHomeList = isInitialHomePath() ? readHomeListCache() : null;
+  const cachedHomeTools = cachedHomeList?.tools ?? null;
+  const cachedHomeArticles = cachedHomeList?.articles ?? null;
+  const cachedHomeCategories = cachedHomeList?.categories ?? null;
+  const cachedArticlesList =
+    pageBootstrap?.articlesList ?? readArticlesListCacheForLocation();
+  const cachedToolsList =
+    pageBootstrap?.toolsList ?? readToolsListCacheForLocation();
+  const keepCachedHomeToolsRef = useRef(Boolean(cachedHomeTools));
+  const keepCachedHomeArticlesRef = useRef(Boolean(cachedHomeArticles));
+  const keepCachedArticlesListRef = useRef(Boolean(cachedArticlesList));
+  const keepCachedToolsListRef = useRef(Boolean(cachedToolsList));
+  const [tools, setTools] = useState<Tool[]>(
+    () => cachedToolsList?.items ?? cachedHomeTools?.items ?? []
   );
-  const [categoryRequestStatus, setCategoryRequestStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [articles, setArticles] = useState<ArticleSummary[]>(
+    () => cachedArticlesList?.items ?? cachedHomeArticles?.items ?? []
+  );
+  const [isLoading, setIsLoading] = useState(!cachedToolsList && !cachedHomeTools);
+  const [isToolsLoadingMore, setIsToolsLoadingMore] = useState(false);
+  const [toolHasMore, setToolHasMore] = useState(
+    () => cachedToolsList?.hasMore ?? cachedHomeTools?.hasMore ?? false
+  );
+  const [toolPage, setToolPage] = useState(toolPageFromLocation);
+  const [featuredTools, setFeaturedTools] = useState<Tool[]>(
+    () => cachedToolsList?.featuredTools ?? cachedHomeTools?.featuredTools ?? []
+  );
+  const featuredToolsRef = useRef(featuredTools);
+  const featuredToolsLoadedRef = useRef(
+    Boolean(
+      pageBootstrap?.toolsList &&
+        (pageBootstrap.toolsList.featuredTools.length > 0 ||
+          pageBootstrap.toolsList.featuredTotal === 0)
+    )
+  );
+  const [toolCategoryCounts, setToolCategoryCounts] = useState<Record<string, number> | null>(
+    () => cachedToolsList?.categoryCounts ?? cachedHomeCategories?.counts ?? null
+  );
+  const [categoryRequestStatus, setCategoryRequestStatus] = useState<"loading" | "ready" | "error">(
+    () => (cachedToolsList?.categoryCounts || cachedHomeCategories ? "ready" : "loading")
+  );
   const [categoryRetryCount, setCategoryRetryCount] = useState(0);
-  const [featuredToolTotal, setFeaturedToolTotal] = useState(0);
-  const [isArticlesLoading, setIsArticlesLoading] = useState(true);
+  const [featuredToolTotal, setFeaturedToolTotal] = useState(
+    () => cachedToolsList?.featuredTotal ?? cachedHomeCategories?.featuredTotal ?? 0
+  );
+  const [isArticlesLoading, setIsArticlesLoading] = useState(
+    () => !cachedArticlesList && !cachedHomeArticles
+  );
   const [isArticlesLoadingMore, setIsArticlesLoadingMore] = useState(false);
-  const [articleHasMore, setArticleHasMore] = useState(false);
-  const [articlePage, setArticlePage] = useState(1);
+  const [articleHasMore, setArticleHasMore] = useState(
+    () => cachedArticlesList?.hasMore ?? cachedHomeArticles?.hasMore ?? false
+  );
+  const [articlePage, setArticlePage] = useState(articlePageFromLocation);
   const [articleCategoryCounts, setArticleCategoryCounts] = useState<
     Record<string, number>
-  >({});
+  >(() => cachedArticlesList?.categoryCounts ?? {});
   const [toolLoadError, setToolLoadError] = useState("");
   const [articleLoadError, setArticleLoadError] = useState("");
   const [toolRetryCount, setToolRetryCount] = useState(0);
   const [articleRetryCount, setArticleRetryCount] = useState(0);
   const [activeCategory, setActiveCategory] = useState(toolCategoryFromLocation);
-  const [activeArticleCategory, setActiveArticleCategory] = useState("All");
+  const [activeArticleCategory, setActiveArticleCategory] = useState(articleCategoryFromLocation);
+  const cachedProxySettings = pageBootstrap?.proxySettings ?? readCachedProxySettings();
   const [proxySettings, setProxySettings] = useState<ProxySettings>(
-    DEFAULT_PROXY_SETTINGS
+    () => cachedProxySettings ?? DEFAULT_PROXY_SETTINGS
   );
   const [proxySettingsRequestSettled, setProxySettingsRequestSettled] =
     useState(false);
   const [proxySettingsRequestError, setProxySettingsRequestError] =
     useState<unknown>(null);
   const [publicCategorySettings, setPublicCategorySettings] =
-    useState<AdminCategorySettings>(initialAdminCategorySettings);
+    useState<AdminCategorySettings>(
+      () =>
+        cachedToolsList?.settings ??
+        cachedArticlesList?.settings ??
+        cachedHomeCategories?.settings ??
+        initialAdminCategorySettings
+    );
   const [publicCategoryIcons, setPublicCategoryIcons] =
-    useState<CategoryIconSettings>(createEmptyCategoryIconSettings);
+    useState<CategoryIconSettings>(() => {
+      const cachedIcons =
+        cachedToolsList?.icons ??
+        cachedArticlesList?.icons ??
+        cachedHomeCategories?.icons;
+      return cachedIcons
+        ? normalizeCategoryIconSettings(cachedIcons)
+        : createEmptyCategoryIconSettings();
+    });
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(
     cachedSiteSettings ?? DEFAULT_SITE_SETTINGS
-  );
-  const [siteSettingsRequestSettled, setSiteSettingsRequestSettled] =
+  );  const [siteSettingsRequestSettled, setSiteSettingsRequestSettled] =
     useState(false);
   const [siteSettingsRequestError, setSiteSettingsRequestError] =
     useState<unknown>(null);
@@ -376,8 +907,16 @@ export function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     resolveStoredThemeMode(readLocalStorage("htools_theme"))
   );
-  const [locale, setLocale] = useState<Locale>(() =>
-    resolveLocale(readLocalStorage("htools_locale") ?? navigator.language)
+  const [locale, setLocale] = useState<Locale>(() => {
+    const storedLocale = readLocalStorage("htools_locale");
+    if (storedLocale) return resolveLocale(storedLocale);
+    return resolveLocale(navigator.language);
+  });
+  const [showToolsFeaturedCard, setShowToolsFeaturedCard] = useState(
+    () => readLocalStorage(TOOLS_FEATURED_CARD_STORAGE_KEY) !== "0"
+  );
+  const [showArticlesLatestCard, setShowArticlesLatestCard] = useState(
+    () => readLocalStorage(ARTICLES_LATEST_CARD_STORAGE_KEY) !== "0"
   );
   const toastIdRef = useRef(0);
   const activeToastKeysRef = useRef(new Set<string>());
@@ -388,19 +927,56 @@ export function App() {
   const publicArticlesAbortRef = useRef<AbortController | null>(null);
   const publicArticlesLoadingMoreRef = useRef(false);
   const [toasts, setToasts] = useState<GlobalToast[]>([]);
+
+  useEffect(() => {
+    const writeToggleCookie = (name: string, value: boolean) => {
+      try {
+        document.cookie = `${name}=${value ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`;
+      } catch {
+        // Cookie 不可用时忽略，列表页会退回客户端渲染。
+      }
+    };
+    writeToggleCookie("htools_tools_featured_card", showToolsFeaturedCard);
+    writeToggleCookie("htools_articles_latest_card", showArticlesLatestCard);
+  }, [showToolsFeaturedCard, showArticlesLatestCard]);
+
+  useLayoutEffect(() => {
+    restoreReloadScroll(!isLoading && !isArticlesLoading);
+  }, [isLoading, isArticlesLoading, tools.length, articles.length]);
+
+  useEffect(() => {
+    let frame = 0;
+    const scheduleSave = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        saveScrollPosition();
+      });
+    };
+    window.addEventListener("scroll", scheduleSave, { passive: true });
+    window.addEventListener("pagehide", saveScrollPosition);
+    return () => {
+      window.removeEventListener("scroll", scheduleSave);
+      window.removeEventListener("pagehide", saveScrollPosition);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
   const pathname = window.location.pathname;
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
   const routeSearchParams = new URLSearchParams(window.location.search);
   const isAdminRoute =
     normalizedPathname === "/admin" || normalizedPathname.startsWith("/admin/");
-  const isToolDetailRoute = normalizedPathname.startsWith("/tools/");
-  const isCategoryRoute = normalizedPathname === "/tools";
+  const toolsListPath = isToolsListPath(normalizedPathname);
+  const isToolDetailRoute = normalizedPathname.startsWith("/tools/") && !toolsListPath;
+  const isCategoryRoute = normalizedPathname === "/tools" || toolsListPath;
   const isSubmitRoute = normalizedPathname === "/submit";
   const isArticlesRoute =
     normalizedPathname === "/articles" || normalizedPathname.startsWith("/articles/");
-  const articleSlug = isArticlesRoute
-    ? safeDecodeURIComponent(pathname.split("/").filter(Boolean).slice(1).join("/"))
-    : "";
+  const articlesListPath = isArticlesListPath(normalizedPathname);
+  const articleSlug =
+    isArticlesRoute && !articlesListPath
+      ? safeDecodeURIComponent(pathname.split("/").filter(Boolean).slice(1).join("/"))
+      : "";
   const isArticleDetailRoute = Boolean(articleSlug);
   const isAboutRoute = normalizedPathname === "/about";
   const isPrivacyRoute = normalizedPathname === "/privacy";
@@ -427,6 +1003,22 @@ export function App() {
     isAboutRoute || isPrivacyRoute || isTermsRoute || isAdminRoute;
   const t = translations[locale];
   const localeOption = getLocaleOption(locale);
+
+  useEffect(() => {
+    if (!isArticlesRoute || isArticleDetailRoute) return;
+    const href = articleListHref(activeArticleCategory, articlePage);
+    if (href !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(window.history.state, "", href);
+    }
+  }, [isArticlesRoute, isArticleDetailRoute, activeArticleCategory, articlePage]);
+
+  useEffect(() => {
+    if (!isCategoryRoute) return;
+    const href = toolListHref(activeCategory, toolPage);
+    if (href !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(window.history.state, "", href);
+    }
+  }, [isCategoryRoute, activeCategory, toolPage]);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
@@ -467,33 +1059,80 @@ export function App() {
       isCategoryRoute && !featured && !isAllCategoryValue(activeCategory)
         ? normalizeAdminCategoryValue(activeCategory)
         : "";
+    const targetPage = isHomeRoute ? 1 : toolPage;
+    const keepCachedHomeTools = isHomeRoute && keepCachedHomeToolsRef.current;
+    const keepCachedToolsList = isCategoryRoute && keepCachedToolsListRef.current;
+    const keepToolsVisible = keepCachedHomeTools || keepCachedToolsList;
 
-    setToolHasMore(false);
-    setToolPage(1);
     publicToolsLoadingMoreRef.current = false;
     setIsToolsLoadingMore(false);
-    setIsLoading(true);
+    if (!keepToolsVisible) {
+      setToolHasMore(false);
+      setIsLoading(true);
+    }
 
     void loadTools({
       category: category || undefined,
       featured,
       includeCounts: false,
-      limit: isHomeRoute ? 8 : CATEGORY_PAGE_SIZE,
-      page: 1,
+      limit: isHomeRoute ? 6 : CATEGORY_PAGE_SIZE,
+      page: targetPage,
       signal: controller.signal
     }).then((page) => {
       if (publicToolsRequestIdRef.current !== requestId) return;
+      if (targetPage > 1 && page.tools.length === 0) {
+        writeToolListLocation(activeCategory, 1, true);
+        setToolPage(1);
+        setToolRetryCount((count) => count + 1);
+        return;
+      }
       setTools(page.tools);
       setToolHasMore(page.hasMore);
       setToolLoadError("");
       if (page.categoryCounts) setToolCategoryCounts(page.categoryCounts);
       if (page.featuredTotal !== null) setFeaturedToolTotal(page.featuredTotal);
+      const toolsEmpty =
+        isHomeRoute ||
+        (isCategoryRoute && isAllCategoryValue(activeCategory) && targetPage === 1)
+          ? page.tools.length === 0
+          : false;
+      if (toolsEmpty) {
+        featuredToolsRef.current = [];
+        setFeaturedTools([]);
+      }
+      if (isHomeRoute) {
+        writeHomeListCache({
+          tools: {
+            items: page.tools,
+            hasMore: page.hasMore,
+            categoryCounts: page.categoryCounts ?? null,
+            featuredTotal: page.featuredTotal ?? null,
+            featuredTools: featuredToolsRef.current
+          }
+        });
+      }
+      if (isCategoryRoute) {
+        patchToolsListCache({
+          category: activeCategory,
+          page: targetPage,
+          items: page.tools,
+          hasMore: page.hasMore,
+          featuredTools: featuredToolsRef.current,
+          ...(page.categoryCounts ? { categoryCounts: page.categoryCounts } : {}),
+          ...(page.featuredTotal !== null ? { featuredTotal: page.featuredTotal } : {})
+        });
+      }
     }).catch((error) => {
       if (publicToolsRequestIdRef.current !== requestId) return;
       setTools([]);
+      featuredToolsRef.current = [];
+      featuredToolsLoadedRef.current = false;
+      setFeaturedTools([]);
       setToolLoadError(getLocalizedErrorMessage(error, t));
     }).finally(() => {
       window.clearTimeout(timeout);
+      keepCachedHomeToolsRef.current = false;
+      keepCachedToolsListRef.current = false;
       if (publicToolsRequestIdRef.current === requestId) {
         publicToolsAbortRef.current = null;
         setIsLoading(false);
@@ -504,6 +1143,55 @@ export function App() {
       controller.abort();
     };
   }, [activeCategory, isCategoryRoute, isHomeRoute, shouldLoadPublicTools, toolRetryCount]);
+
+  useEffect(() => {
+    if (!shouldLoadPublicTools) return;
+    const featured = isCategoryRoute && isFeaturedCategoryValue(activeCategory);
+    const wantsFeaturedTools =
+      isHomeRoute ||
+      (isCategoryRoute && !featured && toolPage === 1 && showToolsFeaturedCard);
+    if (!wantsFeaturedTools || featuredToolsLoadedRef.current) return;
+
+    const controller = new AbortController();
+    let active = true;
+    void loadTools({
+      featured: true,
+      includeCounts: false,
+      limit: 50,
+      page: 1,
+      signal: controller.signal
+    })
+      .then((page) => {
+        if (!active) return;
+        featuredToolsLoadedRef.current = true;
+        featuredToolsRef.current = page.tools;
+        setFeaturedTools(page.tools);
+        if (isCategoryRoute) {
+          patchToolsListCache({ featuredTools: page.tools });
+        }
+        if (isHomeRoute) {
+          const homeTools = readHomeListCache()?.tools;
+          if (homeTools) {
+            writeHomeListCache({ tools: { ...homeTools, featuredTools: page.tools } });
+          }
+        }
+      })
+      .catch(() => {
+        // 失败时不标记已加载，主列表重试或下次切换时再请求。
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    activeCategory,
+    isCategoryRoute,
+    isHomeRoute,
+    shouldLoadPublicTools,
+    showToolsFeaturedCard,
+    toolPage,
+    toolRetryCount
+  ]);
 
   useEffect(() => {
     if (!shouldLoadPublicArticles) {
@@ -525,27 +1213,66 @@ export function App() {
       !isAllCategoryValue(activeArticleCategory)
         ? normalizeAdminCategoryValue(activeArticleCategory)
         : "";
-    const limit = isHomeRoute ? 4 : 20;
+    const targetPage = isHomeRoute ? 1 : articlePage;
+    const showFeaturedLatest =
+      isAllCategoryValue(activeArticleCategory) && showArticlesLatestCard;
+    const limit = isHomeRoute
+      ? 6
+      : ARTICLES_PAGE_SIZE +
+        (targetPage === 1 && showFeaturedLatest ? ARTICLES_FEATURED_EXTRA : 0);
+    const offset = isHomeRoute
+      ? 0
+      : showFeaturedLatest
+        ? targetPage === 1
+          ? 0
+          : ARTICLES_PAGE_SIZE + ARTICLES_FEATURED_EXTRA + (targetPage - 2) * ARTICLES_PAGE_SIZE
+        : (targetPage - 1) * ARTICLES_PAGE_SIZE;
+    const keepCachedHomeArticles = isHomeRoute && keepCachedHomeArticlesRef.current;
+    const keepCachedArticlesList =
+      isArticlesRoute && !isArticleDetailRoute && keepCachedArticlesListRef.current;
+    const keepArticlesVisible = keepCachedHomeArticles || keepCachedArticlesList;
 
-    setArticleHasMore(false);
-    setArticlePage(1);
     publicArticlesLoadingMoreRef.current = false;
     setIsArticlesLoadingMore(false);
-    setIsArticlesLoading(true);
+    if (!keepArticlesVisible) {
+      setArticleHasMore(false);
+      setIsArticlesLoading(true);
+    }
 
     void loadArticles({
       category: category || undefined,
       includeCounts: !isHomeRoute,
       limit,
-      page: 1,
+      offset,
       signal: controller.signal
     })
       .then((page) => {
         if (publicArticlesRequestIdRef.current !== requestId) return;
+        if (targetPage > 1 && page.articles.length === 0) {
+          writeArticleListLocation(activeArticleCategory, 1, true);
+          setArticlePage(1);
+          setArticleRetryCount((count) => count + 1);
+          return;
+        }
         setArticles(page.articles);
         setArticleHasMore(page.hasMore);
         setArticleLoadError("");
         if (page.categoryCounts) setArticleCategoryCounts(page.categoryCounts);
+        if (isHomeRoute) {
+          writeHomeListCache({
+            articles: { items: page.articles, hasMore: page.hasMore }
+          });
+        }
+        if (isArticlesRoute && !isArticleDetailRoute) {
+          writeArticlesListCache({
+            category: activeArticleCategory,
+            page: targetPage,
+            latestCard: showFeaturedLatest,
+            items: page.articles,
+            hasMore: page.hasMore,
+            categoryCounts: page.categoryCounts ?? articleCategoryCounts
+          });
+        }
       })
       .catch((error) => {
         if (publicArticlesRequestIdRef.current !== requestId) return;
@@ -554,6 +1281,8 @@ export function App() {
       })
       .finally(() => {
         window.clearTimeout(timeout);
+        keepCachedHomeArticlesRef.current = false;
+        keepCachedArticlesListRef.current = false;
         if (publicArticlesRequestIdRef.current === requestId) {
           publicArticlesAbortRef.current = null;
           setIsArticlesLoading(false);
@@ -569,7 +1298,8 @@ export function App() {
     isArticlesRoute,
     isHomeRoute,
     shouldLoadPublicArticles,
-    articleRetryCount
+    articleRetryCount,
+    showArticlesLatestCard
   ]);
 
   useEffect(() => {
@@ -584,20 +1314,50 @@ export function App() {
         const data = await loadPublicCategoryData({ signal: controller.signal });
 
         if (active) {
+          const icons = normalizeCategoryIconSettings(data.icons);
+          const counts = Object.fromEntries(
+            data.categories.map((row) => [row.category, Number(row.total ?? 0)])
+          );
+          const featuredTotal = data.categories.reduce(
+            (sum, row) => sum + Number(row.featured_total ?? 0),
+            0
+          );
           setPublicCategorySettings(data.settings);
-          setPublicCategoryIcons(normalizeCategoryIconSettings(data.icons));
-          setToolCategoryCounts(
-            Object.fromEntries(
-              data.categories.map((row) => [row.category, Number(row.total ?? 0)])
-            )
-          );
-          setFeaturedToolTotal(
-            data.categories.reduce(
-              (sum, row) => sum + Number(row.featured_total ?? 0),
-              0
-            )
-          );
+          setPublicCategoryIcons(icons);
+          setToolCategoryCounts(counts);
+          setFeaturedToolTotal(featuredTotal);
           setCategoryRequestStatus("ready");
+          if (featuredTotal === 0) {
+            featuredToolsRef.current = [];
+            featuredToolsLoadedRef.current = true;
+            setFeaturedTools([]);
+          }
+          if (isHomeRoute) {
+            const cachedHomeTools = readHomeListCache()?.tools;
+            if (featuredTotal === 0 && cachedHomeTools) {
+              writeHomeListCache({ tools: { ...cachedHomeTools, featuredTools: [] } });
+            }
+            writeHomeListCache({
+              categories: {
+                settings: data.settings,
+                icons,
+                counts,
+                featuredTotal
+              }
+            });
+          }
+          if (isCategoryRoute) {
+            patchToolsListCache({
+              categoryCounts: counts,
+              featuredTotal,
+              settings: data.settings,
+              icons,
+              ...(featuredTotal === 0 ? { featuredTools: [] } : {})
+            });
+          }
+          if (isArticlesRoute && !isArticleDetailRoute) {
+            patchArticlesListCache({ settings: data.settings, icons });
+          }
         }
       } catch {
         if (active) {
@@ -712,18 +1472,17 @@ export function App() {
         const settings = await loadProxySettings();
 
         if (active) {
-          setProxySettings({
-            enabled: settings.enabled,
-            baseUrl: normalizeProxyBaseUrl(settings.baseUrl),
-            mode: normalizeProxyMode(settings.mode),
-            scope: normalizeProxyScope(settings.scope)
-          });
+          const normalized = normalizeProxySettingsValue(settings);
+          writeCachedProxySettings(normalized);
+          setProxySettings(normalized);
           setProxySettingsRequestError(null);
           setProxySettingsRequestSettled(true);
         }
       } catch (error) {
         if (active) {
-          setProxySettings(DEFAULT_PROXY_SETTINGS);
+          if (!cachedProxySettings) {
+            setProxySettings(DEFAULT_PROXY_SETTINGS);
+          }
           setProxySettingsRequestError(error);
           setProxySettingsRequestSettled(true);
         }
@@ -760,6 +1519,7 @@ export function App() {
     setIsArticlesLoadingMore(false);
     setArticleHasMore(false);
     setArticlePage(1);
+    writeArticleListLocation(normalized, 1);
     setArticleLoadError("");
     setActiveArticleCategory(normalized);
   }
@@ -778,18 +1538,62 @@ export function App() {
 
   function handlePublicToolCategoryChange(category: string) {
     const normalized = normalizeAdminCategoryValue(category);
-    writeToolCategoryToLocation(normalized);
+    if (normalized === activeCategory) return;
+    writeToolListLocation(normalized, 1);
     applyPublicToolCategory(normalized);
   }
 
   useEffect(() => {
     if (!isCategoryRoute) return;
-    const onPop = () => applyPublicToolCategory(toolCategoryFromLocation());
+    const onPop = () => {
+      const nextCategory = toolCategoryFromLocation();
+      const nextPage = toolPageFromLocation();
+      if (nextCategory !== activeCategory) {
+        publicToolsRequestIdRef.current += 1;
+        publicToolsLoadingMoreRef.current = false;
+        setIsToolsLoadingMore(false);
+        setToolHasMore(false);
+        setToolPage(nextPage);
+        setToolLoadError("");
+        setActiveCategory(nextCategory);
+        return;
+      }
+      if (nextPage !== toolPage) {
+        void changePublicToolPage(nextPage, { syncLocation: false });
+      }
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, [isCategoryRoute, applyPublicToolCategory]);
+  }, [isCategoryRoute, activeCategory, toolPage]);
 
-  async function changePublicToolPage(targetPage: number) {
+  useEffect(() => {
+    if (!isArticlesRoute || isArticleDetailRoute) return;
+    const onPop = () => {
+      const nextCategory = articleCategoryFromLocation();
+      const nextPage = articlePageFromLocation();
+      if (nextCategory !== activeArticleCategory) {
+        publicArticlesRequestIdRef.current += 1;
+        publicArticlesLoadingMoreRef.current = false;
+        setIsArticlesLoadingMore(false);
+        setArticleHasMore(false);
+        setArticlePage(nextPage);
+        setArticleLoadError("");
+        setActiveArticleCategory(nextCategory);
+        return;
+      }
+      if (nextPage !== articlePage) {
+        void changePublicArticlePage(nextPage, { syncLocation: false });
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [isArticlesRoute, isArticleDetailRoute, articlePage, activeArticleCategory]);
+
+  async function changePublicToolPage(
+    targetPage: number,
+    options: { syncLocation?: boolean } = {}
+  ) {
+    const { syncLocation = true } = options;
     if (targetPage < 1 || targetPage === toolPage || publicToolsLoadingMoreRef.current) {
       return;
     }
@@ -805,6 +1609,7 @@ export function App() {
     );
     publicToolsLoadingMoreRef.current = true;
     setIsToolsLoadingMore(true);
+    setIsLoading(false);
     setToolLoadError("");
     const featured = isFeaturedCategoryValue(activeCategory);
     const category =
@@ -822,10 +1627,26 @@ export function App() {
         signal: controller.signal
       });
       if (publicToolsRequestIdRef.current !== requestId) return;
+      if (targetPage > 1 && page.tools.length === 0) {
+        writeToolListLocation(activeCategory, 1, true);
+        setToolPage(1);
+        setToolRetryCount((count) => count + 1);
+        return;
+      }
       setTools(page.tools);
       setToolPage(targetPage);
+      if (syncLocation) writeToolListLocation(activeCategory, targetPage);
       setToolHasMore(page.hasMore);
-      scrollPageToTop();
+      if (isCategoryRoute) {
+        patchToolsListCache({
+          category: activeCategory,
+          page: targetPage,
+          items: page.tools,
+          hasMore: page.hasMore,
+          featuredTools: featuredToolsRef.current
+        });
+      }
+      scrollToolListIntoView();
     } catch (error) {
       if (publicToolsRequestIdRef.current === requestId) {
         const message = getLocalizedErrorMessage(error, t);
@@ -842,7 +1663,11 @@ export function App() {
     }
   }
 
-  async function changePublicArticlePage(targetPage: number) {
+  async function changePublicArticlePage(
+    targetPage: number,
+    options: { syncLocation?: boolean } = {}
+  ) {
+    const { syncLocation = true } = options;
     if (targetPage < 1 || targetPage === articlePage || publicArticlesLoadingMoreRef.current) {
       return;
     }
@@ -855,24 +1680,51 @@ export function App() {
     const timeout = window.setTimeout(() => controller.abort(), PUBLIC_LIST_REQUEST_TIMEOUT_MS);
     publicArticlesLoadingMoreRef.current = true;
     setIsArticlesLoadingMore(true);
+    setIsArticlesLoading(false);
     setArticleLoadError("");
     const category = isAllCategoryValue(activeArticleCategory)
       ? ""
       : normalizeAdminCategoryValue(activeArticleCategory);
+    const showFeaturedLatest =
+      isAllCategoryValue(activeArticleCategory) && showArticlesLatestCard;
+    const limit =
+      ARTICLES_PAGE_SIZE + (targetPage === 1 && showFeaturedLatest ? ARTICLES_FEATURED_EXTRA : 0);
+    const offset = showFeaturedLatest
+      ? targetPage === 1
+        ? 0
+        : ARTICLES_PAGE_SIZE + ARTICLES_FEATURED_EXTRA + (targetPage - 2) * ARTICLES_PAGE_SIZE
+      : (targetPage - 1) * ARTICLES_PAGE_SIZE;
 
     try {
       const page = await loadArticles({
         category: category || undefined,
         includeCounts: false,
-        limit: 20,
-        page: targetPage,
+        limit,
+        offset,
         signal: controller.signal
       });
       if (publicArticlesRequestIdRef.current !== requestId) return;
 
+      if (targetPage > 1 && page.articles.length === 0) {
+        writeArticleListLocation(activeArticleCategory, 1, true);
+        setArticlePage(1);
+        setArticleRetryCount((count) => count + 1);
+        return;
+      }
       setArticles(page.articles);
       setArticlePage(targetPage);
+      if (syncLocation) writeArticleListLocation(activeArticleCategory, targetPage);
       setArticleHasMore(page.hasMore);
+      if (isArticlesRoute && !isArticleDetailRoute) {
+        writeArticlesListCache({
+          category: activeArticleCategory,
+          page: targetPage,
+          latestCard: showFeaturedLatest,
+          items: page.articles,
+          hasMore: page.hasMore,
+          categoryCounts: articleCategoryCounts
+        });
+      }
       scrollPageToTop();
     } catch (error) {
       if (publicArticlesRequestIdRef.current === requestId) {
@@ -889,6 +1741,103 @@ export function App() {
       }
     }
   }
+
+  const themePointerRef = useRef<{ x: number; y: number; at: number } | null>(null);
+
+  useEffect(() => {
+    const rememberPointer = (event: PointerEvent) => {
+      themePointerRef.current = { x: event.clientX, y: event.clientY, at: Date.now() };
+    };
+    window.addEventListener("pointerdown", rememberPointer, { capture: true, passive: true });
+    return () => window.removeEventListener("pointerdown", rememberPointer, { capture: true });
+  }, []);
+
+  const runCircleWipe = useCallback((update: () => void) => {
+    const root = document.documentElement;
+    const transitionDocument = document as Document & {
+      startViewTransition?: (update: () => void | Promise<void>) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+      };
+    };
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion || typeof transitionDocument.startViewTransition !== "function") {
+      update();
+      return;
+    }
+
+    const pointer = themePointerRef.current;
+    const recentPointer =
+      pointer && Date.now() - pointer.at < 800 ? { x: pointer.x, y: pointer.y } : null;
+    const active = document.activeElement;
+    let origin = recentPointer;
+    if (!origin && active instanceof HTMLElement) {
+      const rect = active.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      }
+    }
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const radius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    root.classList.add("is-wiping");
+    const transition = transitionDocument.startViewTransition(update);
+    transition.ready
+      .then(() => {
+        root.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${radius}px at ${x}px ${y}px)`
+            ]
+          },
+          {
+            duration: 900,
+            easing: "cubic-bezier(0.65, 0, 0.35, 1)",
+            pseudoElement: "::view-transition-new(root)"
+          }
+        );
+      })
+      .catch(() => undefined);
+    transition.finished.finally(() => root.classList.remove("is-wiping"));
+  }, []);
+
+  const handleThemeChange = useCallback((nextThemeMode: ThemeMode) => {
+    const root = document.documentElement;
+    const currentResolved = root.dataset.theme === "dark" ? "dark" : "light";
+    const nextResolved = resolveThemeMode(nextThemeMode);
+    if (nextResolved === currentResolved) {
+      setThemeMode(nextThemeMode);
+      return;
+    }
+    runCircleWipe(() => {
+      root.dataset.theme = nextResolved;
+      root.style.colorScheme = nextResolved;
+      root.style.backgroundColor = nextResolved === "dark" ? "#09090b" : "#fff";
+      flushSync(() => setThemeMode(nextThemeMode));
+    });
+  }, [runCircleWipe]);
+
+  const handleLocaleChange = useCallback((nextLocale: Locale) => {
+    if (nextLocale === locale) return;
+    runCircleWipe(() => {
+      document.documentElement.lang = getLocaleOption(nextLocale).htmlLang;
+      flushSync(() => setLocale(nextLocale));
+    });
+  }, [locale, runCircleWipe]);
+  const handleToolsFeaturedCardChange = useCallback((visible: boolean) => {
+    writeLocalStorage(TOOLS_FEATURED_CARD_STORAGE_KEY, visible ? "1" : "0");
+    setShowToolsFeaturedCard(visible);
+  }, []);
+
+  const handleArticlesLatestCardChange = useCallback((visible: boolean) => {
+    writeLocalStorage(ARTICLES_LATEST_CARD_STORAGE_KEY, visible ? "1" : "0");
+    setShowArticlesLatestCard(visible);
+  }, []);
 
   useEffect(() => {
     const applyTheme = () => {
@@ -912,6 +1861,11 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = localeOption.htmlLang;
     writeLocalStorage("htools_locale", locale);
+    try {
+      document.cookie = `htools_locale=${locale}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+      // Cookie 不可用时仅保留本地存储。
+    }
   }, [locale, localeOption.htmlLang]);
 
   useEffect(() => {
@@ -1011,15 +1965,22 @@ export function App() {
       publicCategorySettings.tools,
       t
     );
-    return hasFeaturedTools ? ["All", ADMIN_FEATURED_CATEGORY, ...names] : ["All", ...names];
+    return hasFeaturedTools ? [ADMIN_FEATURED_CATEGORY, "All", ...names] : ["All", ...names];
   }, [hasFeaturedTools, publicCategorySettings.tools, t, toolCategoryCounts]);
 
   useEffect(() => {
-    if (isCategoryRoute && toolCategoryCounts !== null && !hasFeaturedTools && isFeaturedCategoryValue(activeCategory)) {
-      writeToolCategoryToLocation("All", true);
+    if (!isCategoryRoute || toolCategoryCounts === null) return;
+    const normalized = normalizeAdminCategoryValue(activeCategory);
+    if (activeCategory !== normalized) {
+      setActiveCategory(normalized);
+      return;
+    }
+    if (!categories.includes(normalized)) {
+      writeToolListLocation("All", 1, true);
+      setToolPage(1);
       applyPublicToolCategory("All");
     }
-  }, [isCategoryRoute, activeCategory, hasFeaturedTools, toolCategoryCounts, applyPublicToolCategory]);
+  }, [isCategoryRoute, activeCategory, categories, toolCategoryCounts, applyPublicToolCategory]);
 
   const totalPublicToolCount = toolCategoryCounts === null ? null : Object.values(toolCategoryCounts).reduce(
     (sum, count) => sum + Number(count ?? 0),
@@ -1051,10 +2012,15 @@ export function App() {
       return;
     }
 
-    if (!articleCategories.includes(normalizedArticleCategory)) {
+    if (
+      Object.keys(articleCategoryCounts).length > 0 &&
+      !articleCategories.includes(normalizedArticleCategory)
+    ) {
+      writeArticleListLocation("All", 1, true);
+      setArticlePage(1);
       setActiveArticleCategory("All");
     }
-  }, [activeArticleCategory, articleCategories]);
+  }, [activeArticleCategory, articleCategories, articleCategoryCounts]);
 
   const totalPublicArticleCount = Object.values(articleCategoryCounts).reduce(
     (sum, count) => sum + Number(count ?? 0),
@@ -1079,7 +2045,9 @@ export function App() {
   }
 
   function updateProxySettings(settings: ProxySettings) {
-    setProxySettings(settings);
+    const normalized = normalizeProxySettingsValue(settings);
+    writeCachedProxySettings(normalized);
+    setProxySettings(normalized);
     setProxySettingsRequestError(null);
     setProxySettingsRequestSettled(true);
   }
@@ -1106,12 +2074,12 @@ export function App() {
       <AdminApp
         locale={locale}
         onBackHome={() => (window.location.href = "/")}
-        onLocaleChange={setLocale}
+        onLocaleChange={handleLocaleChange}
         onNotify={notify}
         onProxySettingsChange={updateProxySettings}
         onSiteSettingsChange={updateSiteSettings}
         onUmamiSettingsChange={setUmamiSettings}
-        onThemeChange={setThemeMode}
+        onThemeChange={handleThemeChange}
         proxySettings={proxySettings}
         proxySettingsLoadError={proxySettingsRequestError}
         proxySettingsReady={proxySettingsRequestSettled}
@@ -1127,8 +2095,8 @@ export function App() {
       <HomeHeader
         activePage="submit"
         locale={locale}
-        onLocaleChange={setLocale}
-        onThemeChange={setThemeMode}
+        onLocaleChange={handleLocaleChange}
+        onThemeChange={handleThemeChange}
         searchArticles={articles}
         searchTools={tools}
         t={t}
@@ -1151,8 +2119,8 @@ export function App() {
     <ArticleDetailPage
       articleSlug={articleSlug}
       locale={locale}
-      onLocaleChange={setLocale}
-      onThemeChange={setThemeMode}
+      onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
       searchArticles={articles}
       searchTools={tools}
       t={t}
@@ -1169,16 +2137,18 @@ export function App() {
       error={articleLoadError}
       hasMore={articleHasMore}
       isLoading={isArticlesLoading && articles.length === 0}
-      isLoadingMore={isArticlesLoadingMore}
       isRefreshing={(isArticlesLoading && articles.length > 0) || isArticlesLoadingMore}
       locale={locale}
-      onLocaleChange={setLocale}
-      onThemeChange={setThemeMode}
+      onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
       onPageChange={changePublicArticlePage}
       onRetry={retryPublicArticles}
+      onToggleLatestCard={handleArticlesLatestCardChange}
+      proxySettings={proxySettings}
       setActiveCategory={handlePublicArticleCategoryChange}
       searchArticles={articles}
       searchTools={tools}
+      showLatestCard={showArticlesLatestCard}
       showSkeletons={showPublicArticleSkeletons}
       totalArticleCount={activeArticleTotal}
       t={t}
@@ -1188,9 +2158,9 @@ export function App() {
     <AboutPage
       error={siteSettingsErrorMessage}
       locale={locale}
-      onLocaleChange={setLocale}
+      onLocaleChange={handleLocaleChange}
       onRetry={retrySiteSettings}
-      onThemeChange={setThemeMode}
+      onThemeChange={handleThemeChange}
       searchArticles={articles}
       searchTools={tools}
       siteSettingsLoaded={siteSettingsRequestSettled}
@@ -1202,9 +2172,9 @@ export function App() {
       error={siteSettingsErrorMessage}
       kind={isPrivacyRoute ? "privacy" : "terms"}
       locale={locale}
-      onLocaleChange={setLocale}
+      onLocaleChange={handleLocaleChange}
       onRetry={retrySiteSettings}
-      onThemeChange={setThemeMode}
+      onThemeChange={handleThemeChange}
       searchArticles={articles}
       searchTools={tools}
       siteSettingsLoaded={siteSettingsRequestSettled}
@@ -1213,8 +2183,8 @@ export function App() {
     />
   ) : isToolDetailRoute ? (
     <div className="home-shell">
-      <HomeHeader activePage="category" locale={locale} onLocaleChange={setLocale} onThemeChange={setThemeMode} t={t} themeMode={themeMode} />
-      <ToolDetailContent locale={locale} t={t} />
+      <HomeHeader activePage="category" locale={locale} onLocaleChange={handleLocaleChange} onThemeChange={handleThemeChange} searchArticles={articles} searchTools={tools} t={t} themeMode={themeMode} />
+      <ToolDetailContent backHref={initialToolDetailBackHref()} locale={locale} t={t} />
       <HomeFooter t={t} />
     </div>
   ) : isCategoryRoute ? (
@@ -1223,20 +2193,23 @@ export function App() {
       categoryIcons={publicCategoryIcons.tools}
       categories={categories}
       categoryNotice={categoryNotice}
+      featuredTools={featuredTools}
+      hasFeaturedTools={hasFeaturedTools}
       hasMore={toolHasMore}
       currentPage={toolPage}
       isLoading={isInitialToolsLoading}
-      isLoadingMore={isToolsLoadingMore}
       isRefreshing={(isLoading && tools.length > 0) || isToolsLoadingMore}
       locale={locale}
-      onLocaleChange={setLocale}
-      onThemeChange={setThemeMode}
+      onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
+      onToggleFeaturedCard={handleToolsFeaturedCardChange}
       proxySettings={proxySettings}
       searchArticles={articles}
       searchTools={tools}
       onPageChange={changePublicToolPage}
       onRetry={retryPublicTools}
       setActiveCategory={handlePublicToolCategoryChange}
+      showFeaturedCard={showToolsFeaturedCard}
       showSkeletons={showInitialToolSkeletons}
       t={t}
       themeMode={themeMode}
@@ -1247,15 +2220,19 @@ export function App() {
   ) : (
     <HomePage
       articles={articles}
+      articleCategoryIcons={publicCategoryIcons.articles}
       articleError={articleLoadError}
+      categories={categories}
+      categoryIcons={publicCategoryIcons.tools}
       categoryNotice={categoryNotice}
+      featuredTools={featuredTools}
       isArticlesLoading={isArticlesLoading}
       isLoading={isInitialToolsLoading}
       onRetryArticles={retryPublicArticles}
       onRetryTools={retryPublicTools}
       locale={locale}
-      onLocaleChange={setLocale}
-      onThemeChange={setThemeMode}
+      onLocaleChange={handleLocaleChange}
+      onThemeChange={handleThemeChange}
       proxySettings={proxySettings}
       searchArticles={articles}
       searchTools={tools}
@@ -1263,6 +2240,7 @@ export function App() {
       showToolSkeletons={showInitialToolSkeletons}
       t={t}
       themeMode={themeMode}
+      toolCategoryCounts={toolCategoryCounts}
       toolLoadError={toolLoadError}
       toolCategoryCount={toolCategoryCounts === null ? null : Object.keys(toolCategoryCounts).length}
       totalToolCount={totalPublicToolCount}
@@ -1303,9 +2281,119 @@ function GlobalToasts({
   );
 }
 
+const HOME_FEATURE_ROWS = [
+  {
+    columns: "is-split",
+    items: [
+      { featureIndex: 0, visual: "directory", order: "copy-top" },
+      { featureIndex: 3, visual: "search", order: "visual-top" }
+    ]
+  },
+  {
+    columns: "is-full",
+    items: [{ featureIndex: 2, visual: "articles", order: "row" }]
+  },
+  {
+    columns: "is-reversed",
+    items: [
+      { featureIndex: 1, visual: "categories", order: "copy-top" },
+      { featureIndex: 4, visual: "submit", order: "visual-top" }
+    ]
+  },
+  {
+    columns: "is-full",
+    items: [{ featureIndex: 5, visual: "comfort", order: "row" }]
+  }
+] as const;
+
+function getHomeArticleWallColumnCount() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return 3;
+  }
+  if (window.matchMedia("(max-width: 640px)").matches) {
+    return 1;
+  }
+  if (window.matchMedia("(max-width: 920px)").matches) {
+    return 2;
+  }
+  return 3;
+}
+
+function useHomeArticleWallColumnCount() {
+  const [columnCount, setColumnCount] = useState(getHomeArticleWallColumnCount);
+
+  useEffect(() => {
+    const mediaQueries = [
+      window.matchMedia("(max-width: 920px)"),
+      window.matchMedia("(max-width: 640px)")
+    ];
+    const update = () => setColumnCount(getHomeArticleWallColumnCount());
+    mediaQueries.forEach((query) => query.addEventListener("change", update));
+    return () => {
+      mediaQueries.forEach((query) => query.removeEventListener("change", update));
+    };
+  }, []);
+
+  return columnCount;
+}
+
+function HomePreviewCard({
+  categoryIcons,
+  proxySettings,
+  t,
+  tool
+}: {
+  categoryIcons: CategoryIconSettings["tools"];
+  proxySettings: ProxySettings;
+  t: Messages;
+  tool: Tool;
+}) {
+  const palette = getTilePalette(tool.name);
+  const repository = getPublicToolRepo(tool.url);
+  const avatarSource = repository?.avatar
+    ? proxifyUrl(repository.avatar, proxySettings, { resourceType: "image" })
+    : proxifyUrl(createToolSiteIconPath(tool.url), proxySettings, { resourceType: "image" });
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const showAvatar = Boolean(avatarSource) && !avatarFailed;
+
+  return (
+    <a className="home-preview-card" href={toolPath(tool.id)}>
+      <div className="home-preview-card-head">
+        <span
+          className={`home-preview-card-avatar${showAvatar ? " has-image" : ""}`}
+          style={
+            showAvatar
+              ? undefined
+              : { backgroundImage: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` }
+          }
+        >
+          {showAvatar ? (
+            <img
+              alt=""
+              decoding="sync"
+              loading="lazy"
+              onError={() => setAvatarFailed(true)}
+              referrerPolicy="no-referrer"
+              src={avatarSource}
+            />
+          ) : (
+            getToolInitials(tool.name)
+          )}
+        </span>
+        <strong>{tool.name}</strong>
+      </div>
+      <p>{tool.description}</p>
+      <span className="home-preview-card-tag">{getCategoryLabel(tool.category, t)}</span>
+    </a>
+  );
+}
+
 function HomePage({
+  articleCategoryIcons,
   articleError,
   articles,
+  categories,
+  categoryIcons,
   categoryNotice,
   isLoading,
   isArticlesLoading,
@@ -1321,13 +2409,19 @@ function HomePage({
   showToolSkeletons,
   t,
   themeMode,
+  toolCategoryCounts,
   toolLoadError,
   toolCategoryCount,
   totalToolCount,
+  featuredTools,
   tools
 }: {
+  articleCategoryIcons: CategoryIconSettings["articles"];
+  featuredTools: Tool[];
   articleError: string;
   articles: ArticleSummary[];
+  categories: string[];
+  categoryIcons: CategoryIconSettings["tools"];
   categoryNotice: ReactNode;
   isLoading: boolean;
   isArticlesLoading: boolean;
@@ -1343,16 +2437,50 @@ function HomePage({
   showToolSkeletons: boolean;
   t: Messages;
   themeMode: ThemeMode;
+  toolCategoryCounts: Record<string, number> | null;
   toolLoadError: string;
   toolCategoryCount: number | null;
   totalToolCount: number | null;
   tools: Tool[];
 }) {
-  const latestTools = tools.slice(0, 8);
-  const latestArticles = articles.slice(0, 4);
+  const latestTools = tools.slice(0, 6);
+  const latestArticles = articles.slice(0, 6);
+  const [previewSearchOpenRequest, setPreviewSearchOpenRequest] = useState(0);
+  const articleWallColumnCount = useHomeArticleWallColumnCount();
+  const articleWallColumns = distributeArticleWallColumns(latestArticles, articleWallColumnCount);
+  const articleWallStateClass =
+    isArticlesLoading || (articleError && latestArticles.length === 0)
+      ? ""
+      : latestArticles.length === 0
+        ? " is-empty"
+        : latestArticles.length === 1
+          ? " is-single"
+          : latestArticles.length === 2
+            ? " is-sparse"
+            : "";
   const articleText = getArticleText(locale);
   const siteSettings = useSiteSettings();
+  const siteName = getSiteDisplayName(siteSettings);
   const homeHero = getLocalizedHomeHeroContent(siteSettings, locale, t);
+  const marqueeCategories = categories.filter(
+    (category) => !isAllCategoryValue(category) && !isFeaturedCategoryValue(category)
+  );
+  const previewCategories = marqueeCategories.slice(0, 4);
+  const previewTools = latestTools.slice(0, 6);
+  const stats = [
+    {
+      value: totalToolCount === null ? "—" : String(totalToolCount),
+      label: t.home.heroStatsTools
+    },
+    {
+      value: toolCategoryCount === null ? "—" : String(toolCategoryCount),
+      label: t.home.heroStatsCategories
+    },
+    {
+      value: "中 / EN",
+      label: t.home.heroStatsLanguages
+    }
+  ];
 
   return (
     <div className="home-shell home-page-shell">
@@ -1363,13 +2491,15 @@ function HomePage({
         onThemeChange={onThemeChange}
         searchArticles={searchArticles}
         searchTools={searchTools}
+        searchOpenRequest={previewSearchOpenRequest}
         showSearch={false}
         t={t}
         themeMode={themeMode}
       />
 
-      <main>
+      <main className="home-main">
         <section className="home-hero">
+          <div className="home-hero-glow" aria-hidden="true" />
           <div className="hero-content">
             <a className="hero-pill" href="/tools">
               <Sparkles size={16} />
@@ -1391,57 +2521,245 @@ function HomePage({
                 {t.actions.submitTool}
               </a>
             </div>
+            <div className="hero-stats">
+              {stats.map((stat) => (
+                <div className="hero-stat" key={stat.label}>
+                  <strong>{stat.value}</strong>
+                  <span>{stat.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="home-preview">
+              <div className="home-preview-window">
+                <div className="home-preview-bar">
+                  <span className="home-preview-dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="home-preview-url">{siteName} / tools</span>
+                  <button
+                    className="home-preview-search"
+                    onClick={() => setPreviewSearchOpenRequest((value) => value + 1)}
+                    type="button"
+                  >
+                    <Search size={13} />
+                    {t.home.previewSearchPlaceholder}
+                    <kbd>Ctrl K</kbd>
+                  </button>
+                </div>
+                <div className="home-preview-body">
+                  <aside className="home-preview-side">
+                    <span className="home-preview-side-title">{t.home.previewSidebarTitle}</span>
+                    <span className="home-preview-side-item is-active">
+                      <Boxes size={14} />
+                      <span>{getCategoryLabel("All", t)}</span>
+                    </span>
+                    {previewCategories.map((category) => (
+                      <span className="home-preview-side-item" key={category}>
+                        <CategoryIcon category={category} icon={categoryIcons[category]} size={14} />
+                        <span>{getCategoryLabel(category, t)}</span>
+                      </span>
+                    ))}
+                  </aside>
+                  <div className="home-preview-main">
+                    <div className="home-preview-main-head">
+                      <span className="home-preview-main-title">{t.home.latestTools}</span>
+                      <a className="home-preview-main-link" href="/tools#tools-list">
+                        {t.home.previewAllTools} →
+                      </a>
+                    </div>
+                    <div className="home-preview-grid">
+                      {previewTools.length > 0
+                        ? previewTools.map((tool) => (
+                            <HomePreviewCard
+                              categoryIcons={categoryIcons}
+                              key={tool.id}
+                              proxySettings={proxySettings}
+                              t={t}
+                              tool={tool}
+                            />
+                          ))
+                        : Array.from({ length: 6 }).map((_, index) => (
+                            <div className="home-preview-card is-placeholder" key={index}>
+                              <span className="home-preview-line is-short" />
+                              <span className="home-preview-line" />
+                              <span className="home-preview-line is-medium" />
+                            </div>
+                          ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <CategoryMarquee
+          categories={marqueeCategories}
+          categoryIcons={categoryIcons}
+          counts={toolCategoryCounts}
+          t={t}
+        />
+
+        <section className="home-section home-audience">
+          <div className="home-audience-head">
+            <h2 className="home-audience-title">{t.home.audienceTitle}</h2>
+            <p className="home-audience-desc">{t.home.audienceDescription}</p>
+          </div>
+          <div className="home-audience-grid">
+            {t.home.audienceCards.map((card, index) => (
+              <article className="home-audience-card" key={card.title}>
+                <AudienceGlyph index={index} />
+                <h3>{card.title}</h3>
+                <p>{card.description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="home-section home-features">
+          <div className="home-block-head is-center home-features-head">
+            <div className="home-features-title">
+              <h2>{t.home.featuresTitle}</h2>
+              <svg
+                aria-hidden="true"
+                className="home-features-scribble"
+                fill="none"
+                viewBox="0 0 316 22"
+              >
+                <path
+                  d="M5 12C56 4 108 3 160 7s104 8 151 2"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="4"
+                />
+                <path
+                  d="M46 18c42-5 86-5 130-2s84 4 124-2"
+                  opacity="0.5"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeWidth="2.5"
+                />
+              </svg>
+            </div>
+            <p>{t.home.featuresDescription}</p>
+          </div>
+          <div className="home-feature-bento">
+            {HOME_FEATURE_ROWS.map((row) => (
+              <div
+                className={`home-bento-row ${row.columns}`}
+                key={`${row.columns}-${row.items[0].visual}`}
+              >
+                {row.items.map((slot) => {
+                  const feature = t.home.features[slot.featureIndex];
+                  if (!feature) return null;
+                  return (
+                    <article
+                      className={`home-bento-card is-${slot.visual} is-${slot.order}`}
+                      key={feature.title}
+                    >
+                      <div className="home-bento-copy">
+                        <span className="home-bento-badge">{feature.tag}</span>
+                        <div className="home-bento-copy-body">
+                          <h3>{feature.title}</h3>
+                          <p>{feature.description}</p>
+                        </div>
+                      </div>
+                      <div className={`home-bento-visual is-${slot.visual}`}>
+                        {slot.visual === "directory" ? (
+                          <DirectoryShowcase locale={locale} t={t} />
+                        ) : slot.visual === "search" ? (
+                          <SearchShowcase locale={locale} t={t} />
+                        ) : slot.visual === "articles" ? (
+                          <ArticleShowcase locale={locale} t={t} />
+                        ) : slot.visual === "categories" ? (
+                          <CategoryShowcase locale={locale} t={t} />
+                        ) : slot.visual === "submit" ? (
+                          <SubmitShowcase locale={locale} t={t} />
+                        ) : (
+                          <ComfortShowcase
+                            locale={locale}
+                            onLocaleChange={onLocaleChange}
+                            onThemeChange={onThemeChange}
+                            t={t}
+                            themeMode={themeMode}
+                          />
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </section>
 
         <section className="home-section" id="latest-tools">
           {categoryNotice}
-          <SectionTitle icon={<PackagePlus size={25} />} title={t.home.latestTools} />
-          <div className="home-tool-grid">
-            {toolLoadError && latestTools.length === 0 ? (
-              <PublicLoadError busy={isLoading} message={toolLoadError} onRetry={onRetryTools} t={t} />
-            ) : isLoading ? (
-              <SkeletonVisibility visible={showToolSkeletons}>
-                {Array.from({ length: 8 }).map((_, index) => (
-                  <ToolCardSkeleton home key={index} />
-                ))}
-              </SkeletonVisibility>
-            ) : latestTools.length > 0 ? (
-              latestTools.map((tool, index) => (
-                <HomeToolCard
-                  key={tool.id}
-                  priority={index < 4}
-                  proxySettings={proxySettings}
-                  tool={tool}
-                  t={t}
-                />
-              ))
-            ) : (
-              <div className="empty-state">
-                <div className="empty-state-title">
-                  <PanelLeft size={24} />
-                  <h2>
-                    {totalToolCount === 0
+          <div className="home-block-head is-center">
+            <h2>{t.home.latestTools}</h2>
+            <p>{t.home.latestToolsDescription}</p>
+          </div>
+          <div className="home-tools-showcase tools-page">
+            {featuredTools.length > 0 && totalToolCount !== 0 ? (
+              <ToolFeaturedCarousel
+                categoryIcons={categoryIcons}
+                key={featuredTools.map((tool) => tool.id).join("|")}
+                proxySettings={proxySettings}
+                t={t}
+                tools={featuredTools}
+              />
+            ) : null}
+            <div
+              className={`home-tool-grid${
+                isLoading && !(toolLoadError && latestTools.length === 0) && !showToolSkeletons
+                  ? " is-skeleton-pending"
+                  : ""
+              }`}
+            >
+              {toolLoadError && latestTools.length === 0 ? (
+                <PublicLoadError busy={isLoading} message={toolLoadError} onRetry={onRetryTools} t={t} />
+              ) : isLoading ? (
+                Array.from({ length: 6 }).map((_, index) => <ArticleBlogSkeleton key={index} />)
+              ) : latestTools.length > 0 ? (
+                latestTools.map((tool) => (
+                  <ToolGridCard
+                    categoryIcons={categoryIcons}
+                    key={tool.id}
+                    proxySettings={proxySettings}
+                    t={t}
+                    tool={tool}
+                  />
+                ))
+              ) : (
+                <div className="empty-state">
+                  <div className="empty-state-title">
+                    <PanelLeft size={24} />
+                    <h2>
+                      {totalToolCount === 0
                         ? t.empty.libraryTitle
                         : t.empty.title}
-                  </h2>
-                </div>
-                <p>
-                  {totalToolCount === 0
+                    </h2>
+                  </div>
+                  <p>
+                    {totalToolCount === 0
                       ? t.empty.libraryDescription
                       : t.empty.description}
-                </p>
-                {totalToolCount === 0 ? (
-                  <a
-                    className="primary-button empty-state-action"
-                    href={getAdminPath("import-export")}
-                  >
-                    {t.empty.libraryAction}
-                    <ArrowUpRight size={15} />
-                  </a>
-                ) : null}
-              </div>
-            )}
+                  </p>
+                  {totalToolCount === 0 ? (
+                    <a
+                      className="primary-button empty-state-action"
+                      href={getAdminPath("import-export")}
+                    >
+                      {t.empty.libraryAction}
+                      <ArrowUpRight size={15} />
+                    </a>
+                  ) : null}
+                </div>
+              )}
+            </div>
           </div>
           <div className="section-action">
             <PublicGlowAction href="/tools">
@@ -1451,24 +2769,42 @@ function HomePage({
         </section>
 
         <section className="home-section" id="latest-articles">
-          <SectionTitle icon={<FileText size={25} />} title={t.home.latestArticles} />
-          <div className="article-list">
+          <div className="home-block-head is-center">
+            <h2>{t.home.latestArticles}</h2>
+            <p>{t.home.latestArticlesDescription}</p>
+          </div>
+          <div
+            className={`home-article-wall${articleWallStateClass}${
+              isArticlesLoading &&
+              !(articleError && latestArticles.length === 0) &&
+              !showArticleSkeletons
+                ? " is-skeleton-pending"
+                : ""
+            }`}
+          >
             {articleError && latestArticles.length === 0 ? (
               <PublicLoadError busy={isArticlesLoading} message={articleError} onRetry={onRetryArticles} t={t} />
             ) : isArticlesLoading ? (
-              <SkeletonVisibility visible={showArticleSkeletons}>
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <ArticleItemSkeleton key={index} />
-                ))}
-              </SkeletonVisibility>
-            ) : latestArticles.length > 0 ? (
-              latestArticles.map((article) => (
-                <ArticleListItem
-                  article={article}
-                  articleText={articleText}
-                  key={article.id}
-                />
+              Array.from({ length: 6 }).map((_, index) => (
+                <ArticleItemSkeleton key={index} variant="wall" />
               ))
+            ) : latestArticles.length > 0 ? (
+              articleWallColumns
+                .filter((column) => column.length > 0)
+                .map((column, index) => (
+                  <div className="home-article-column" key={index}>
+                    {column.map((article) => (
+                      <ArticleListItem
+                        article={article}
+                        articleText={articleText}
+                        categoryIcons={articleCategoryIcons}
+                        key={article.id}
+                        t={t}
+                        variant="wall"
+                      />
+                    ))}
+                  </div>
+                ))
             ) : (
               <div className="empty-state article-empty-state">
                 <div className="empty-state-title">
@@ -1487,6 +2823,49 @@ function HomePage({
             </PublicGlowAction>
           </div>
         </section>
+
+        <section className="home-section home-faq">
+          <div className="home-faq-layout">
+            <div className="home-block-head home-faq-intro">
+              <h2>{t.home.faqTitle}</h2>
+              <svg className="home-faq-scribble" viewBox="0 0 220 26" fill="none" aria-hidden="true">
+                <path d="M4 16C28 6 52 6 76 13s48 10 72 2 44-12 64-6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                <path d="M18 22c22-7 44-7 66-1s44 8 66 1 40-9 58-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.45" />
+              </svg>
+            </div>
+            <div className="home-faq-list">
+              {t.home.faqItems(siteName).map((item) => (
+                <details className="home-faq-item" key={item.question}>
+                  <summary>
+                    <h3>{item.question}</h3>
+                    <ChevronDown size={24} strokeWidth={1.75} />
+                  </summary>
+                  <div className="home-faq-answer">
+                    {item.answer.split("\n\n").map((paragraph, index) => (
+                      <p key={index}>{paragraph}</p>
+                    ))}
+                  </div>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="home-cta">
+          <div className="home-cta-inner">
+            <span className="home-cta-wordmark" aria-hidden="true">tools</span>
+            <h2>{t.home.ctaTitle}</h2>
+            <p>{t.home.ctaDescription}</p>
+            <div className="hero-actions home-cta-actions">
+              <PublicGlowAction href="/tools">
+                {t.home.exploreAll}
+              </PublicGlowAction>
+              <a className="ghost-button hero-ghost" href="/submit">
+                {t.actions.submitTool}
+              </a>
+            </div>
+          </div>
+        </section>
       </main>
 
       <HomeFooter t={t} />
@@ -1494,25 +2873,700 @@ function HomePage({
   );
 }
 
-function CategoryPage({
+function ToolCover({
+  categoryIcons,
+  proxySettings,
+  tool
+}: {
+  categoryIcons: CategoryIconSettings["tools"];
+  proxySettings: ProxySettings;
+  tool: Tool;
+}) {
+  const palette = getTilePalette(tool.name || tool.category);
+  const source = proxifyUrl(createToolPreviewSource(tool), proxySettings, {
+    resourceType: "image"
+  });
+  const [failed, setFailed] = useState(false);
+  const showImage = Boolean(source) && !failed;
+
+  return (
+    <span
+      className="blog-cover"
+      style={
+        showImage
+          ? undefined
+          : { backgroundImage: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` }
+      }
+    >
+      {showImage ? (
+        <img
+          alt=""
+          loading="lazy"
+          decoding="sync"
+          onError={() => setFailed(true)}
+          src={source}
+        />
+      ) : (
+        <span className="blog-cover-fallback">
+          <span className="blog-cover-badge">
+            <CategoryIcon
+              category={tool.category}
+              icon={categoryIcons[tool.category]}
+              size={48}
+            />
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function readToolCardTagsVisibleCount(toolId: string, fallback: number) {
+  if (typeof document === "undefined") return fallback;
+  const track = Array.from(document.querySelectorAll<HTMLElement>(".tools-card-tags")).find(
+    (element) => element.dataset.toolTags === toolId
+  );
+  if (!track) return fallback;
+  let count = 0;
+  for (const child of Array.from(track.children) as HTMLElement[]) {
+    if (child.style.visibility !== "hidden") count += 1;
+  }
+  return count > 0 ? count : fallback;
+}
+
+function ToolCardTags({ tags, toolId }: { tags: string[]; toolId: string }) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [visibleCount, setVisibleCount] = useState(() =>
+    readToolCardTagsVisibleCount(toolId, tags.length)
+  );
+
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const measure = () => {
+      const trackRect = track.getBoundingClientRect();
+      if (trackRect.width <= 0) return;
+      let count = 0;
+      for (const child of Array.from(track.children) as HTMLElement[]) {
+        if (child.getBoundingClientRect().right <= trackRect.right + 0.5) count += 1;
+        else break;
+      }
+      setVisibleCount(Math.max(1, count));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [tags]);
+
+  return (
+    <div className="tools-card-tags" data-tool-tags={toolId} ref={trackRef}>
+      {tags.map((tag, index) => (
+        <span
+          className="tools-card-tag"
+          key={tag}
+          style={index >= visibleCount ? { visibility: "hidden" } : undefined}
+        >
+          {tag}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ToolMeta({
+  categoryIcons,
+  language = false,
+  proxySettings,
+  t,
+  tool
+}: {
+  categoryIcons: CategoryIconSettings["tools"];
+  language?: boolean;
+  proxySettings: ProxySettings;
+  t: Messages;
+  tool: Tool;
+}) {
+  const palette = getTilePalette(tool.category);
+  const repository = getPublicToolRepo(tool.url);
+  const owner = repository ? repository.path.split("/")[0] : "";
+  const categoryLabel = getCategoryLabel(tool.category, t);
+  const authorName = owner || categoryLabel;
+  const subLabel = [
+    owner ? categoryLabel : "",
+    language && tool.githubLanguage ? tool.githubLanguage : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const avatarSource = repository?.avatar
+    ? proxifyUrl(repository.avatar, proxySettings, { resourceType: "image" })
+    : proxifyUrl(createToolSiteIconPath(tool.url), proxySettings, { resourceType: "image" });
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const showAvatar = Boolean(avatarSource) && !avatarFailed;
+
+  return (
+    <div className="blog-meta">
+      <span
+        className={`blog-meta-avatar${showAvatar ? " has-image" : ""}`}
+        style={
+          showAvatar
+            ? undefined
+            : { backgroundImage: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` }
+        }
+      >
+        {showAvatar ? (
+          <img
+            alt=""
+            loading="lazy"
+            decoding="sync"
+            className="tool-meta-avatar-image"
+            onError={() => setAvatarFailed(true)}
+            referrerPolicy="no-referrer"
+            src={avatarSource}
+          />
+        ) : (
+          <CategoryIcon category={tool.category} icon={categoryIcons[tool.category]} size={17} />
+        )}
+      </span>
+      <span className="tool-meta-copy">
+        <span className="tool-meta-author">{authorName}</span>
+        {subLabel ? <span className="tool-meta-sub">{subLabel}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function ToolGridCard({
+  categoryIcons,
+  proxySettings,
+  t,
+  tool
+}: {
+  categoryIcons: CategoryIconSettings["tools"];
+  proxySettings: ProxySettings;
+  t: Messages;
+  tool: Tool;
+}) {
+  return (
+    <article className="blog-card">
+      <a
+        aria-hidden="true"
+        className="blog-card-cover"
+        href={toolPath(tool.id)}
+        tabIndex={-1}
+      >
+        <ToolCover
+          categoryIcons={categoryIcons}
+          proxySettings={proxySettings}
+          tool={tool}
+        />
+      </a>
+      <div className="blog-card-body">
+        <div className="blog-card-title-wrap">
+          <a className="blog-card-title" href={toolPath(tool.id)}>
+            {tool.name}
+          </a>
+          {tool.featured ? (
+            <span className="tool-meta-featured">
+              <Star fill="currentColor" size={14} />
+              {t.tool.featured}
+            </span>
+          ) : null}
+        </div>
+        <ToolMeta
+          categoryIcons={categoryIcons}
+          proxySettings={proxySettings}
+          t={t}
+          tool={tool}
+        />
+        <p className="blog-card-summary">{tool.description}</p>
+        {tool.tags.length > 0 ? <ToolCardTags tags={tool.tags} toolId={tool.id} /> : null}
+      </div>
+    </article>
+  );
+}
+
+const FEATURED_WHEEL_THRESHOLD = 30;
+const FEATURED_WHEEL_COOLDOWN = 500;
+const FEATURED_WHEEL_GESTURE_GAP = 150;
+const FEATURED_WHEEL_ACCUM_GAP = 450;
+const FEATURED_SWIPE_THRESHOLD = 40;
+const FEATURED_CLICK_SUPPRESS_MS = 350;
+const FEATURED_INTERVAL = 5000;
+const FEATURED_TRANSITION_MS = 550;
+
+function ToolFeaturedCarousel({
+  categoryIcons,
+  proxySettings,
+  t,
+  tools
+}: {
+  categoryIcons: CategoryIconSettings["tools"];
+  proxySettings: ProxySettings;
+  t: Messages;
+  tools: Tool[];
+}) {
+  const count = tools.length;
+  const [index, setIndex] = useState(0);
+  const [trackPos, setTrackPos] = useState(1);
+  const [animating, setAnimating] = useState(true);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [cycle, setCycle] = useState(0);
+  const [dragOffset, setDragOffset] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  const paused = hovered || focused || dragging;
+  const featuredCardRef = useRef<HTMLElement | null>(null);
+  const trackPosRef = useRef(trackPos);
+  trackPosRef.current = trackPos;
+  const wheelAccumRef = useRef(0);
+  const lastWheelAtRef = useRef(0);
+  const lastAccumAtRef = useRef(0);
+  const cooldownUntilRef = useRef(0);
+  const flipGestureRef = useRef(false);
+  const releaseScrollRef = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    axis: "x" | "y" | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const clickSuppressTimerRef = useRef(0);
+  const wasPausedRef = useRef(false);
+  const pendingRef = useRef<number | null>(null);
+  const slides = count > 0 ? [tools[count - 1], ...tools, tools[0]] : [];
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduceMotion(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(clickSuppressTimerRef.current), []);
+
+  function goTo(nextIndex: number) {
+    if (count <= 1) return;
+    const normalized = ((nextIndex % count) + count) % count;
+    const currentPos = trackPosRef.current;
+    pendingRef.current = null;
+    setCycle((value) => value + 1);
+    if (reduceMotion) {
+      setAnimating(false);
+      setTrackPos(normalized + 1);
+      setIndex(normalized);
+      return;
+    }
+    const basePos = currentPos === count + 1 ? 1 : currentPos === 0 ? count : currentPos;
+    const baseIndex = basePos - 1;
+    let targetPos = normalized + 1;
+    if (baseIndex === count - 1 && normalized === 0) {
+      targetPos = count + 1;
+    } else if (baseIndex === 0 && normalized === count - 1) {
+      targetPos = 0;
+    }
+    setIndex(normalized);
+    if (basePos !== currentPos) {
+      // 回卷转场停在 clone 位时先无动画落到真实位，下一帧再滑向目标，避免整条轨道扫过
+      setAnimating(false);
+      setTrackPos(basePos);
+      if (targetPos !== basePos) pendingRef.current = targetPos;
+      return;
+    }
+    setAnimating(true);
+    setTrackPos(targetPos);
+  }
+
+  useEffect(() => {
+    const pending = pendingRef.current;
+    if (pending === null) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (pendingRef.current !== pending) return;
+      pendingRef.current = null;
+      setAnimating(true);
+      setTrackPos(pending);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [trackPos]);
+
+  useEffect(() => {
+    if (trackPos !== count + 1 && trackPos !== 0) return;
+    const settledPos = trackPos === count + 1 ? 1 : count;
+    if (reduceMotion) {
+      setAnimating(false);
+      setTrackPos(settledPos);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAnimating(false);
+      setTrackPos(settledPos);
+    }, FEATURED_TRANSITION_MS + 120);
+    return () => window.clearTimeout(timer);
+  }, [trackPos, count, reduceMotion]);
+
+  function handleTransitionEnd() {
+    if (trackPos === count + 1) {
+      setAnimating(false);
+      setTrackPos(1);
+    } else if (trackPos === 0) {
+      setAnimating(false);
+      setTrackPos(count);
+    }
+  }
+
+  useEffect(() => {
+    if (count <= 1 || paused) return;
+    const timer = window.setTimeout(() => goTo(index + 1), FEATURED_INTERVAL);
+    return () => window.clearTimeout(timer);
+  }, [count, paused, index, cycle, reduceMotion]);
+
+  useEffect(() => {
+    if (wasPausedRef.current && !paused) {
+      setCycle((value) => value + 1);
+    }
+    wasPausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    if (count > 0 && index >= count) {
+      pendingRef.current = null;
+      setIndex(0);
+      setAnimating(false);
+      setTrackPos(1);
+      setDragOffset(0);
+    }
+  }, [index, count]);
+
+  useEffect(() => {
+    const node = featuredCardRef.current;
+    if (!node || count <= 1) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      const dominant =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!dominant) return;
+      const now = Date.now();
+      const continuous = now - lastWheelAtRef.current < FEATURED_WHEEL_GESTURE_GAP;
+      lastWheelAtRef.current = now;
+      if (!continuous) {
+        flipGestureRef.current = false;
+        releaseScrollRef.current = false;
+      }
+      if (now - lastAccumAtRef.current >= FEATURED_WHEEL_ACCUM_GAP) {
+        wheelAccumRef.current = 0;
+      }
+      if (releaseScrollRef.current) return;
+      if (now < cooldownUntilRef.current) {
+        event.preventDefault();
+        wheelAccumRef.current = 0;
+        return;
+      }
+      if (continuous && flipGestureRef.current) {
+        if (Math.abs(event.deltaY) >= Math.abs(event.deltaX)) {
+          flipGestureRef.current = false;
+          releaseScrollRef.current = true;
+          return;
+        }
+        // 横向连续滑动（触控板惯性）一次手势只翻一张，冷却结束后继续拦截剩余事件
+        event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+      wheelAccumRef.current += dominant * scale;
+      lastAccumAtRef.current = now;
+      if (Math.abs(wheelAccumRef.current) < FEATURED_WHEEL_THRESHOLD) return;
+      const direction = wheelAccumRef.current > 0 ? 1 : -1;
+      wheelAccumRef.current = 0;
+      cooldownUntilRef.current = now + FEATURED_WHEEL_COOLDOWN;
+      flipGestureRef.current = true;
+      goTo(index + direction);
+    };
+    node.addEventListener("wheel", handleWheel, { passive: false });
+    return () => {
+      node.removeEventListener("wheel", handleWheel);
+    };
+  }, [count, index, reduceMotion]);
+
+  function resetWheelGesture() {
+    wheelAccumRef.current = 0;
+    lastAccumAtRef.current = 0;
+    lastWheelAtRef.current = 0;
+    cooldownUntilRef.current = 0;
+    flipGestureRef.current = false;
+    releaseScrollRef.current = false;
+  }
+
+  function suppressClick() {
+    suppressClickRef.current = true;
+    window.clearTimeout(clickSuppressTimerRef.current);
+    clickSuppressTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, FEATURED_CLICK_SUPPRESS_MS);
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (count <= 1 || event.pointerType === "mouse" || event.button !== 0) return;
+    window.clearTimeout(clickSuppressTimerRef.current);
+    suppressClickRef.current = false;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      axis: null
+    };
+    setDragging(true);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (drag.axis === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      if (drag.axis === "x") {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // 指针已结束等无法捕获的情况忽略，仍按原逻辑继续拖拽
+        }
+      }
+    }
+    if (drag.axis !== "x") return;
+    setAnimating(false);
+    setDragOffset(dx);
+  }
+
+  function finishDrag(event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragging(false);
+    if (drag.axis !== "x") return;
+    const dx = event.clientX - drag.startX;
+    if (!cancelled && Math.abs(dx) >= 12) {
+      suppressClick();
+    }
+    setDragOffset(0);
+    setAnimating(true);
+    if (!cancelled && Math.abs(dx) >= FEATURED_SWIPE_THRESHOLD) {
+      goTo(index + (dx < 0 ? 1 : -1));
+    }
+  }
+
+  function handleClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    window.clearTimeout(clickSuppressTimerRef.current);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (count <= 1) return;
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      goTo(index - 1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      goTo(index + 1);
+    }
+  }
+
+  if (count === 0) return null;
+
+  return (
+    <div
+      className={`tools-featured-carousel${paused ? " is-paused" : ""}`}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocused(false);
+        }
+      }}
+      onFocus={() => setFocused(true)}
+      onKeyDown={handleKeyDown}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => {
+        resetWheelGesture();
+        setHovered(false);
+      }}
+      style={{ "--tools-featured-interval": `${FEATURED_INTERVAL}ms` } as CSSProperties}
+    >
+      <article
+        className="blog-latest tools-featured"
+        onMouseLeave={resetWheelGesture}
+        ref={featuredCardRef}
+      >
+        <div
+          className="tools-featured-viewport"
+          onClickCapture={handleClickCapture}
+          onLostPointerCapture={(event) => finishDrag(event, true)}
+          onPointerCancel={(event) => finishDrag(event, true)}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(event) => finishDrag(event, false)}
+        >
+          <div
+            className="tools-featured-track"
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform"
+              ) {
+                handleTransitionEnd();
+              }
+            }}
+            style={{
+              transform: `translateX(calc(-${trackPos * 100}% + ${dragOffset}px))`,
+              transition:
+                animating && dragOffset === 0 && !reduceMotion
+                  ? `transform ${FEATURED_TRANSITION_MS}ms cubic-bezier(0.22, 0.61, 0.36, 1)`
+                  : "none"
+            }}
+          >
+            {slides.map((featured, slideIndex) => (
+              <div
+                aria-hidden={slideIndex !== trackPos || undefined}
+                className="tools-featured-slide"
+                inert={slideIndex !== trackPos}
+                key={`${featured.id}-${slideIndex}`}
+              >
+                <a
+                  aria-hidden="true"
+                  className="blog-latest-cover"
+                  href={toolPath(featured.id)}
+                  tabIndex={-1}
+                >
+                  <ToolCover
+                    categoryIcons={categoryIcons}
+                    proxySettings={proxySettings}
+                    tool={featured}
+                  />
+                </a>
+                <div className="blog-latest-copy">
+                  <span className="blog-latest-label">{t.toolsPage.featuredTool}</span>
+                  <div className="blog-latest-text">
+                    <a className="blog-latest-title" href={toolPath(featured.id)}>
+                      {featured.name}
+                    </a>
+                    <p className="blog-latest-summary">{featured.description}</p>
+                  </div>
+                  <ToolMeta
+                    categoryIcons={categoryIcons}
+                    language
+                    proxySettings={proxySettings}
+                    t={t}
+                    tool={featured}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </article>
+      {count > 1 ? (
+        <div className="tools-featured-controls">
+          <button
+            aria-label={t.pagination.previous}
+            className="tools-featured-arrow is-prev"
+            onClick={() => goTo(index - 1)}
+            type="button"
+          >
+            <ChevronLeft aria-hidden="true" size={16} />
+          </button>
+          <div className="tools-featured-dots">
+            {tools.map((tool, dotIndex) => (
+              <button
+                aria-current={dotIndex === index ? "true" : undefined}
+                aria-label={t.pagination.page(dotIndex + 1)}
+                className={`tools-featured-dot${dotIndex === index ? " is-active" : ""}`}
+                key={tool.id}
+                onClick={() => goTo(dotIndex)}
+                type="button"
+              >
+                {dotIndex === index ? (
+                  <span
+                    aria-hidden="true"
+                    className="tools-featured-dot-progress"
+                    key={cycle}
+                  />
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <button
+            aria-label={t.pagination.next}
+            className="tools-featured-arrow is-next"
+            onClick={() => goTo(index + 1)}
+            type="button"
+          >
+            <ChevronRight aria-hidden="true" size={16} />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CardVisibilitySwitch({
+  checked,
+  label,
+  onChange,
+  placeholder = false
+}: {
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+  placeholder?: boolean;
+}) {
+  return (
+    <button
+      aria-checked={checked}
+      aria-hidden={placeholder || undefined}
+      className={`blog-card-switch${checked ? " is-on" : ""}${placeholder ? " is-placeholder" : ""}`}
+      onClick={() => onChange(!checked)}
+      role="switch"
+      tabIndex={placeholder ? -1 : undefined}
+      type="button"
+    >
+      <span className="blog-card-switch-label">{label}</span>
+      <span aria-hidden="true" className="blog-card-switch-track">
+        <span className="blog-card-switch-thumb" />
+      </span>
+    </button>
+  );
+}
+
+export function CategoryPage({
   activeCategory,
   categories,
   categoryIcons,
   categoryNotice,
   currentPage,
+  featuredTools,
+  hasFeaturedTools,
   hasMore,
   isLoading,
-  isLoadingMore,
   isRefreshing,
   locale,
   onPageChange,
   onRetry,
   onLocaleChange,
   onThemeChange,
+  onToggleFeaturedCard,
   proxySettings,
   searchArticles,
   searchTools,
   setActiveCategory,
+  showFeaturedCard,
   showSkeletons,
   t,
   themeMode,
@@ -1525,19 +3579,22 @@ function CategoryPage({
   categoryIcons: CategoryIconSettings["tools"];
   categoryNotice: ReactNode;
   currentPage: number;
+  featuredTools: Tool[];
+  hasFeaturedTools: boolean;
   hasMore: boolean;
   isLoading: boolean;
-  isLoadingMore: boolean;
   isRefreshing: boolean;
   locale: Locale;
   onPageChange: (page: number) => void;
   onRetry: () => void;
   onLocaleChange: (locale: Locale) => void;
   onThemeChange: (themeMode: ThemeMode) => void;
+  onToggleFeaturedCard: (visible: boolean) => void;
   proxySettings: ProxySettings;
   searchArticles: ArticleSummary[];
   searchTools: Tool[];
   setActiveCategory: (category: string) => void;
+  showFeaturedCard: boolean;
   showSkeletons: boolean;
   t: Messages;
   themeMode: ThemeMode;
@@ -1545,10 +3602,72 @@ function CategoryPage({
   totalToolCount: number | null;
   tools: Tool[];
 }) {
-  const totalPages = totalToolCount === null ? null : Math.max(1, Math.ceil(totalToolCount / CATEGORY_PAGE_SIZE));
+  const isAllCategory = isAllCategoryValue(activeCategory);
+  const isFeaturedCategory = isFeaturedCategoryValue(activeCategory);
+  const allToolsLabel = isAllCategory
+    ? t.toolsPage.allTools
+    : getCategoryLabel(activeCategory, t);
+  const showFeaturedCarousel =
+    showFeaturedCard &&
+    currentPage === 1 &&
+    !isFeaturedCategory &&
+    !isLoading &&
+    hasFeaturedTools &&
+    featuredTools.length > 0;
+  const showFeaturedCardToggle = hasFeaturedTools;
+  const featuredCardToggleVisible = hasFeaturedTools && !isFeaturedCategory;
+
+  const gridTools = tools;
+  const totalPages =
+    totalToolCount === null
+      ? null
+      : Math.max(1, Math.ceil(totalToolCount / CATEGORY_PAGE_SIZE));
+  const landOnListRef = useRef(
+    typeof window !== "undefined" &&
+      window.location.hash === `#${TOOL_LIST_SECTION_ID}` &&
+      (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)
+        ?.type !== "reload"
+  );
+
+  useEffect(() => {
+    if (!landOnListRef.current || isLoading) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(TOOL_LIST_SECTION_ID);
+      if (!target) return;
+      target.scrollIntoView({ block: "start" });
+      if (window.location.hash === `#${TOOL_LIST_SECTION_ID}`) {
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}${window.location.search}`
+        );
+      }
+      const featuredSettled =
+        !showFeaturedCard ||
+        !hasFeaturedTools ||
+        featuredTools.length > 0 ||
+        currentPage > 1 ||
+        isFeaturedCategoryValue(activeCategory);
+      if (featuredSettled) landOnListRef.current = false;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    activeCategory,
+    currentPage,
+    featuredTools.length,
+    hasFeaturedTools,
+    isLoading,
+    showFeaturedCard
+  ]);
+
   function handleCategorySelect(category: string) {
+    landOnListRef.current = false;
+    if (category === activeCategory && currentPage > 1) {
+      onPageChange(1);
+      return;
+    }
     setActiveCategory(category);
-    scrollPageToTop();
+    scrollToolListIntoView();
   }
 
   return (
@@ -1564,94 +3683,115 @@ function CategoryPage({
         themeMode={themeMode}
       />
 
-      <main className="category-page">
-        <section className="category-page-hero">
-          <div>
-            <h1>{t.nav.category}</h1>
-            <p>{t.hero.description}</p>
-          </div>
-          <PublicGlowAction href="/submit">
-            {t.actions.submitTool}
-          </PublicGlowAction>
+      <main className="category-page tools-page">
+        <section className="category-page-hero blog-hero">
+          <PageHeroDecor variant="tools" />
+          <h1>{t.nav.category}</h1>
+          <p>{t.hero.description}</p>
         </section>
 
-        <section className="directory-layout category-directory" id="category">
-          <CategoryRail
-            activeCategory={activeCategory}
-            categories={categories}
-            categoryIcons={categoryIcons}
-            isLoading={isLoading}
-            onSelect={handleCategorySelect}
-            showSkeletons={showSkeletons}
-            skeletonItems={12}
-            t={t}
-          />
+        <div className="blog-body">
+          {categoryNotice}
+          {showFeaturedCarousel ? (
+            <ToolFeaturedCarousel
+              categoryIcons={categoryIcons}
+              key={featuredTools.map((tool) => tool.id).join("|")}
+              proxySettings={proxySettings}
+              t={t}
+              tools={featuredTools}
+            />
+          ) : null}
 
-          <div
-            aria-busy={isRefreshing}
-            className={`category-results${isRefreshing ? " is-refreshing" : ""}`}
-          >
-            {categoryNotice}
-            {isRefreshing ? <span className="results-refresh-indicator" aria-hidden="true" /> : null}
-            <div className="tool-grid" id="tools">
-              {toolLoadError && tools.length === 0 ? (
-                <PublicLoadError busy={isLoading} message={toolLoadError} onRetry={onRetry} t={t} />
-              ) : isLoading ? (
-                <SkeletonVisibility visible={showSkeletons}>
-                  {Array.from({ length: CATEGORY_PAGE_SIZE }).map((_, index) => (
-                    <ToolCardSkeleton key={index} />
-                  ))}
-                </SkeletonVisibility>
-              ) : tools.length > 0 ? (
-                tools.map((tool, index) => (
-                  <ToolCard
-                    key={tool.id}
-                    priority={index < 8}
-                    proxySettings={proxySettings}
-                    tool={tool}
-                    t={t}
+          <section className="blog-all" id={TOOL_LIST_SECTION_ID} aria-label={allToolsLabel}>
+            <div className="blog-all-head">
+              {showFeaturedCardToggle ? (
+                <div className="blog-all-toolbar">
+                  <CardVisibilitySwitch
+                    checked={showFeaturedCard}
+                    label={t.toolsPage.showFeaturedCard}
+                    onChange={onToggleFeaturedCard}
+                    placeholder={!featuredCardToggleVisible}
                   />
-                ))
-              ) : (
-                <div className="empty-state">
-                  <div className="empty-state-title">
-                    <PanelLeft size={24} />
-                    <h2>
-                      {totalToolCount === 0
-                          ? t.empty.libraryTitle
-                          : t.empty.title}
-                    </h2>
-                  </div>
-                  <p>
-                    {totalToolCount === 0
-                        ? t.empty.libraryDescription
-                        : t.empty.description}
-                  </p>
-                  {totalToolCount === 0 ? (
-                    <a
-                      className="primary-button empty-state-action"
-                      href={getAdminPath("import-export")}
-                    >
-                      {t.empty.libraryAction}
-                      <ArrowUpRight size={15} />
-                    </a>
-                  ) : null}
                 </div>
-              )}
+              ) : null}
+              <h2 title={allToolsLabel}>{allToolsLabel}</h2>
+              {categories.length > 0 ? (
+                <BlogCategoryFilters
+                  activeCategory={activeCategory}
+                  ariaLabel={t.nav.category}
+                  categories={categories}
+                  categoryIcons={categoryIcons}
+                  featuredCategory={ADMIN_FEATURED_CATEGORY}
+                  getLabel={(category) => getCategoryLabel(category, t)}
+                  onSelect={handleCategorySelect}
+                  scrollLabels={t.categoryScroll}
+                />
+              ) : null}
             </div>
 
-            {currentPage > 1 || (tools.length > 0 && (hasMore || (totalPages ?? 1) > 1)) ? (
-              <DirectoryPagination
+            {toolLoadError && tools.length === 0 ? (
+              <PublicLoadError busy={isLoading} message={toolLoadError} onRetry={onRetry} t={t} />
+            ) : isLoading ? (
+              <div
+                aria-hidden="true"
+                className={`blog-grid${showSkeletons ? "" : " is-pending"}`}
+              >
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <ArticleBlogSkeleton key={index} />
+                ))}
+              </div>
+            ) : gridTools.length > 0 ? (
+              <div
+                aria-busy={isRefreshing || undefined}
+                className={`blog-grid${isRefreshing ? " is-refreshing" : ""}`}
+              >
+                {gridTools.map((tool) => (
+                  <ToolGridCard
+                    categoryIcons={categoryIcons}
+                    key={tool.id}
+                    proxySettings={proxySettings}
+                    t={t}
+                    tool={tool}
+                  />
+                ))}
+              </div>
+            ) : showFeaturedCarousel ? null : (
+              <div className="empty-state">
+                <div className="empty-state-title">
+                  <PanelLeft size={24} />
+                  <h2>
+                    {totalToolCount === 0 ? t.empty.libraryTitle : t.empty.title}
+                  </h2>
+                </div>
+                <p>
+                  {totalToolCount === 0
+                    ? t.empty.libraryDescription
+                    : t.empty.description}
+                </p>
+                {totalToolCount === 0 ? (
+                  <a
+                    className="primary-button empty-state-action"
+                    href={getAdminPath("import-export")}
+                  >
+                    {t.empty.libraryAction}
+                    <ArrowUpRight size={15} />
+                  </a>
+                ) : null}
+              </div>
+            )}
+
+            {currentPage > 1 || (gridTools.length > 0 && (totalPages ?? 1) > 1) ? (
+              <BlogPagination
                 currentPage={currentPage}
-                hasNextPage={hasMore}
-                isLoading={isLoadingMore}
+                hasNextPage={hasMore && currentPage < (totalPages ?? currentPage)}
+                isLoading={isRefreshing}
                 onPageChange={onPageChange}
                 t={t}
-                totalPages={totalPages}
+                totalPages={totalPages ?? 1}
               />
             ) : null}
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
 
       <HomeFooter t={t} />
@@ -1659,7 +3799,115 @@ function CategoryPage({
   );
 }
 
-function ArticlesPage({
+function BlogCover({
+  article,
+  categoryIcons,
+  iconSize = 48,
+  proxySettings
+}: {
+  article: ArticleSummary;
+  categoryIcons: CategoryIconSettings["articles"];
+  iconSize?: number;
+  proxySettings: ProxySettings;
+}) {
+  const palette = getTilePalette(article.title || article.category);
+  const [failed, setFailed] = useState(false);
+  const source = article.coverImage
+    ? proxifyUrl(article.coverImage, proxySettings, { resourceType: "image" })
+    : "";
+  const showImage = Boolean(source) && !failed;
+
+  return (
+    <span
+      className="blog-cover"
+      style={
+        showImage
+          ? undefined
+          : { backgroundImage: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` }
+      }
+    >
+      {showImage ? (
+        <img
+          alt=""
+          loading="lazy"
+          decoding="sync"
+          onError={() => setFailed(true)}
+          src={source}
+        />
+      ) : (
+        <span className="blog-cover-fallback">
+          <span className="blog-cover-badge">
+            <CategoryIcon
+              category={article.category}
+              icon={categoryIcons[article.category]}
+              size={iconSize}
+            />
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function BlogMeta({
+  article,
+  articleText,
+  categoryIcons,
+  t
+}: {
+  article: ArticleSummary;
+  articleText: ReturnType<typeof getArticleText>;
+  categoryIcons: CategoryIconSettings["articles"];
+  t: Messages;
+}) {
+  const palette = getTilePalette(article.category);
+  const displayDate = formatAdminDate(article.published_at ?? article.updated_at);
+
+  return (
+    <div className="blog-meta">
+      <span
+        className="blog-meta-avatar"
+        style={{ backgroundImage: `linear-gradient(135deg, ${palette[0]}, ${palette[1]})` }}
+      >
+        <CategoryIcon category={article.category} icon={categoryIcons[article.category]} size={17} />
+      </span>
+      <span className="blog-meta-name">{getCategoryLabel(article.category, t)}</span>
+      {displayDate ? (
+        <>
+          <i aria-hidden="true" className="blog-meta-divider" />
+          <span className="blog-meta-date">{articleText.publishedOn(displayDate)}</span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function ArticleBlogSkeleton() {
+  return (
+    <div aria-hidden="true" className="blog-card blog-card-skeleton">
+      <div className="blog-card-cover">
+        <span className="skeleton-shimmer blog-skeleton-cover" />
+      </div>
+      <div className="blog-card-body">
+        <div className="blog-card-title-wrap">
+          <span className="skeleton-shimmer skeleton-line is-long" />
+          <span className="skeleton-shimmer skeleton-line is-medium" />
+        </div>
+        <div className="blog-meta">
+          <span className="skeleton-shimmer blog-skeleton-avatar" />
+          <span className="skeleton-shimmer skeleton-line is-short" />
+        </div>
+        <p className="blog-card-summary">
+          <span className="skeleton-shimmer skeleton-line is-long" />
+          <span className="skeleton-shimmer skeleton-line is-long" />
+          <span className="skeleton-shimmer skeleton-line is-medium" />
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function ArticlesPage({
   activeCategory,
   articles,
   categories,
@@ -1669,16 +3917,18 @@ function ArticlesPage({
   error,
   hasMore,
   isLoading,
-  isLoadingMore,
   isRefreshing,
   locale,
   onLocaleChange,
   onPageChange,
   onRetry,
   onThemeChange,
+  onToggleLatestCard,
+  proxySettings,
   searchArticles,
   searchTools,
   setActiveCategory,
+  showLatestCard,
   showSkeletons,
   totalArticleCount,
   t,
@@ -1693,25 +3943,49 @@ function ArticlesPage({
   error: string;
   hasMore: boolean;
   isLoading: boolean;
-  isLoadingMore: boolean;
   isRefreshing: boolean;
   locale: Locale;
   onLocaleChange: (locale: Locale) => void;
   onPageChange: (page: number) => void;
   onRetry: () => void;
   onThemeChange: (themeMode: ThemeMode) => void;
+  onToggleLatestCard: (visible: boolean) => void;
+  proxySettings: ProxySettings;
   searchArticles: ArticleSummary[];
   searchTools: Tool[];
   setActiveCategory: (category: string) => void;
+  showLatestCard: boolean;
   showSkeletons: boolean;
   totalArticleCount: number;
   t: Messages;
   themeMode: ThemeMode;
 }) {
   const articleText = getArticleText(locale);
-  const totalPages = Math.max(1, Math.ceil(totalArticleCount / 20));
+  const isAllCategory = isAllCategoryValue(activeCategory);
+  const allPostsLabel = isAllCategory
+    ? t.articlesPage.allPosts
+    : getCategoryLabel(activeCategory, t);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(
+      (isAllCategory
+        ? Math.max(totalArticleCount - (showLatestCard ? ARTICLES_FEATURED_EXTRA : 0), 0)
+        : totalArticleCount) / ARTICLES_PAGE_SIZE
+    )
+  );
+  const latestArticle =
+    showLatestCard && currentPage === 1 && isAllCategory && !isLoading && articles.length > 0
+      ? articles[0]
+      : null;
+  const showLatestCardToggle = totalArticleCount > 0;
+  const latestCardToggleVisible = isAllCategory && totalArticleCount > 0;
+  const gridArticles = latestArticle ? articles.slice(1) : articles;
 
   function handleCategorySelect(category: string) {
+    if (category === activeCategory && currentPage > 1) {
+      onPageChange(1);
+      return;
+    }
     setActiveCategory(category);
     scrollPageToTop();
   }
@@ -1730,78 +4004,151 @@ function ArticlesPage({
       />
 
       <main className="category-page articles-page">
-        <section className="category-page-hero">
-          <div>
-            <h1>{t.articlesPage.title}</h1>
-            <p>{t.articlesPage.description}</p>
-          </div>
+        <section className="blog-hero">
+          <PageHeroDecor variant="articles" />
+          <h1>{t.articlesPage.title}</h1>
+          <p>{t.articlesPage.description}</p>
         </section>
 
-        <section className="directory-layout category-directory article-directory">
-          <CategoryRail
-            activeCategory={activeCategory}
-            categories={categories}
-            categoryIcons={categoryIcons}
-            isLoading={isLoading}
-            onSelect={handleCategorySelect}
-            showSkeletons={showSkeletons}
-            skeletonItems={6}
-            t={t}
-          />
-
-          <div
-            aria-busy={isRefreshing}
-            className={`category-results article-results${isRefreshing ? " is-refreshing" : ""}`}
-          >
-            {categoryNotice}
-            {isRefreshing ? <span className="results-refresh-indicator" aria-hidden="true" /> : null}
-            <section className="article-page-list" aria-label={t.articlesPage.title}>
-              {error && articles.length === 0 ? (
-                <PublicLoadError busy={isLoading} message={error} onRetry={onRetry} t={t} />
-              ) : isLoading ? (
-                <SkeletonVisibility visible={showSkeletons}>
-                  {Array.from({ length: 6 }).map((_, index) => (
-                    <ArticleItemSkeleton key={index} />
-                  ))}
-                </SkeletonVisibility>
-              ) : articles.length > 0 ? (
-                articles.map((article) => (
-                  <ArticleListItem
-                    article={article}
-                    articleText={articleText}
-                    key={article.id}
-                  />
-                ))
-              ) : (
-                <div className="empty-state article-empty-state">
-                  <div className="empty-state-title">
-                    <FileText size={24} />
-                    <h2>
-                      {totalArticleCount === 0
-                          ? articleText.publicEmptyTitle
-                          : articleText.noMatchTitle}
-                    </h2>
-                  </div>
-                  <p>
-                    {totalArticleCount === 0
-                        ? articleText.publicEmptyDescription
-                        : articleText.noMatchDescription}
+        <div className="blog-body">
+          {categoryNotice}
+          {latestArticle ? (
+            <article className="blog-latest">
+              <a
+                aria-hidden="true"
+                className="blog-latest-cover"
+                href={createArticleHref(latestArticle.slug)}
+                tabIndex={-1}
+              >
+                <BlogCover
+                  article={latestArticle}
+                  categoryIcons={categoryIcons}
+                  iconSize={76}
+                  proxySettings={proxySettings}
+                />
+              </a>
+              <div className="blog-latest-copy">
+                <span className="blog-latest-label">{t.articlesPage.latestPost}</span>
+                <div className="blog-latest-text">
+                  <a className="blog-latest-title" href={createArticleHref(latestArticle.slug)}>
+                    {getArticleDisplayTitle(latestArticle)}
+                  </a>
+                  <p className="blog-latest-summary">
+                    {cleanArticleDisplayText(latestArticle.summary)}
                   </p>
                 </div>
-              )}
-            </section>
+                <BlogMeta
+                  article={latestArticle}
+                  articleText={articleText}
+                  categoryIcons={categoryIcons}
+                  t={t}
+                />
+              </div>
+            </article>
+          ) : null}
+
+          <section className="blog-all" aria-label={allPostsLabel}>
+            <div className="blog-all-head">
+              {showLatestCardToggle ? (
+                <div className="blog-all-toolbar">
+                  <CardVisibilitySwitch
+                    checked={showLatestCard}
+                    label={t.articlesPage.showLatestCard}
+                    onChange={onToggleLatestCard}
+                    placeholder={!latestCardToggleVisible}
+                  />
+                </div>
+              ) : null}
+              <h2 title={allPostsLabel}>{allPostsLabel}</h2>
+              {categories.length > 0 ? (
+                <BlogCategoryFilters
+                  activeCategory={activeCategory}
+                  ariaLabel={t.nav.articles}
+                  categories={categories}
+                  categoryIcons={categoryIcons}
+                  getLabel={(category) => getCategoryLabel(category, t)}
+                  onSelect={handleCategorySelect}
+                  scrollLabels={t.categoryScroll}
+                />
+              ) : null}
+            </div>
+
+            {error && articles.length === 0 ? (
+              <PublicLoadError busy={isLoading} message={error} onRetry={onRetry} t={t} />
+            ) : isLoading ? (
+              <div aria-hidden="true" className={`blog-grid${showSkeletons ? "" : " is-pending"}`}>
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <ArticleBlogSkeleton key={index} />
+                ))}
+              </div>
+            ) : gridArticles.length > 0 ? (
+              <div
+                aria-busy={isRefreshing || undefined}
+                className={`blog-grid${isRefreshing ? " is-refreshing" : ""}`}
+              >
+                {gridArticles.map((article) => (
+                  <article className="blog-card" key={article.id}>
+                    <a
+                      aria-hidden="true"
+                      className="blog-card-cover"
+                      href={createArticleHref(article.slug)}
+                      tabIndex={-1}
+                    >
+                      <BlogCover
+                        article={article}
+                        categoryIcons={categoryIcons}
+                        proxySettings={proxySettings}
+                      />
+                    </a>
+                    <div className="blog-card-body">
+                      <div className="blog-card-title-wrap">
+                        <a className="blog-card-title" href={createArticleHref(article.slug)}>
+                          {getArticleDisplayTitle(article)}
+                        </a>
+                      </div>
+                      <BlogMeta
+                        article={article}
+                        articleText={articleText}
+                        categoryIcons={categoryIcons}
+                        t={t}
+                      />
+                      <p className="blog-card-summary">
+                        {cleanArticleDisplayText(article.summary)}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : latestArticle ? null : (
+              <div className="empty-state article-empty-state">
+                <div className="empty-state-title">
+                  <FileText size={24} />
+                  <h2>
+                    {totalArticleCount === 0
+                        ? articleText.publicEmptyTitle
+                        : articleText.noMatchTitle}
+                  </h2>
+                </div>
+                <p>
+                  {totalArticleCount === 0
+                      ? articleText.publicEmptyDescription
+                      : articleText.noMatchDescription}
+                </p>
+              </div>
+            )}
+
             {currentPage > 1 || (articles.length > 0 && totalPages > 1) ? (
-              <DirectoryPagination
+              <BlogPagination
                 currentPage={currentPage}
                 hasNextPage={hasMore && currentPage < totalPages}
-                isLoading={isLoadingMore}
+                isLoading={isRefreshing}
                 onPageChange={onPageChange}
                 t={t}
                 totalPages={totalPages}
               />
             ) : null}
-          </div>
-        </section>
+          </section>
+        </div>
       </main>
 
       <HomeFooter t={t} />
@@ -1812,14 +4159,18 @@ function ArticlesPage({
 function readInitialArticleDetail(
   slug: string,
   disabled: boolean
-): { article: Article | null; status: number } | null {
+): { article: Article | null; status: number; backHref?: string } | null {
   if (disabled || typeof document === "undefined") return null;
   try {
     const raw = document.getElementById("article-detail-data")?.textContent;
     if (!raw) return null;
-    const data = JSON.parse(raw) as { article?: unknown; status?: unknown; slug?: unknown };
+    const data = JSON.parse(raw) as { article?: unknown; status?: unknown; slug?: unknown; backHref?: unknown };
     if (!data || typeof data !== "object" || data.slug !== slug) return null;
-    if (data.status === 404) return { article: null, status: 404 };
+    const backHref =
+      typeof data.backHref === "string" && data.backHref.startsWith("/")
+        ? data.backHref
+        : undefined;
+    if (data.status === 404) return { article: null, status: 404, backHref };
     if (
       data.status === 200 &&
       data.article &&
@@ -1829,7 +4180,7 @@ function readInitialArticleDetail(
       typeof (data.article as Article).slug === "string" &&
       typeof (data.article as Article).content === "string"
     ) {
-      return { article: data.article as Article, status: 200 };
+      return { article: data.article as Article, status: 200, backHref };
     }
   } catch {
     /* 损坏的页面数据回退到接口加载。 */
@@ -1864,6 +4215,7 @@ function ArticleDetailPage({
   const [initialDetail] = useState(() =>
     readInitialArticleDetail(articleSlug, isPreviewDocument)
   );
+  const [backHref] = useState(() => initialDetail?.backHref ?? articleListReturnHref());
   const [article, setArticle] = useState<Article | null>(
     () => initialDetail?.article ?? null
   );
@@ -1887,6 +4239,15 @@ function ArticleDetailPage({
   const articleDisplaySummary = article
     ? cleanArticleDisplayText(article.summary)
     : "";
+  useEffect(() => {
+    if (!article || isPreviewDocument) return;
+    rememberRecentDestination({
+      href: createArticleHref(article.slug),
+      label: articleDisplayTitle,
+      description: articleDisplaySummary,
+      kind: "article"
+    });
+  }, [article, articleDisplaySummary, articleDisplayTitle, isPreviewDocument]);
   useEffect(() => {
     if (consumedInitialRef.current && retryCount === 0 && !isPreviewDocument) {
       consumedInitialRef.current = false;
@@ -2037,7 +4398,7 @@ function ArticleDetailPage({
       <main className="content-page article-detail-page">
         {Boolean(error) && !notFound ? (
           <PublicLoadError busy={isLoading} message={loadErrorMessage} onRetry={retryArticle} t={t}>
-            <a className="ghost-button empty-state-action" href="/articles">
+            <a className="ghost-button empty-state-action" href={backHref}>
               {articleText.backToArticles}
               <ArrowUpRight size={15} />
             </a>
@@ -2045,13 +4406,13 @@ function ArticleDetailPage({
         ) : isLoading ? (
           <SkeletonVisibility visible={showSkeleton}>
             <ArticleDetailContentSkeleton
-              backLink={{ href: "/articles", label: articleText.backToArticles }}
+              backLink={{ href: backHref, label: articleText.backToArticles }}
             />
           </SkeletonVisibility>
         ) : article ? (
           <ArticleDetailContent
             article={article}
-            backLink={{ href: "/articles", label: articleText.backToArticles }}
+            backLink={{ href: backHref, label: articleText.backToArticles }}
             locale={locale}
             proxySettings={proxySettings}
           />
@@ -2062,7 +4423,7 @@ function ArticleDetailPage({
               <h2>{articleText.notFoundTitle}</h2>
             </div>
             <p>{articleText.notFoundDescription}</p>
-            <a className="primary-button empty-state-action" href="/articles">
+            <a className="primary-button empty-state-action" href={backHref}>
               {articleText.backToArticles}
               <ArrowUpRight size={15} />
             </a>
@@ -2077,11 +4438,19 @@ function ArticleDetailPage({
 
 function ArticleListItem({
   article,
-  articleText
+  articleText,
+  categoryIcons,
+  t,
+  variant = "list"
 }: {
   article: ArticleSummary;
   articleText: ReturnType<typeof getArticleText>;
+  categoryIcons: CategoryIconSettings["articles"];
+  t: Messages;
+  variant?: "list" | "wall";
 }) {
+  const isWall = variant === "wall";
+  const iconPalette = isWall ? getTilePalette(article.category) : null;
   const displayDate = formatAdminDate(article.published_at ?? article.updated_at);
   const displayTitle = getArticleDisplayTitle(article);
   const displaySummary = cleanArticleDisplayText(article.summary);
@@ -2171,20 +4540,71 @@ function ArticleListItem({
       onPointerLeave={handlePointerEnd}
       onPointerUp={handlePointerEnd}
     >
-      <div>
-        <span className="article-date">
-          <Clock3 size={16} />
-          {displayDate ? articleText.publishedOn(displayDate) : article.category}
-        </span>
-        <h3>{displayTitle}</h3>
-        <p>{displaySummary}</p>
-        <CompactTagRow fallbackCategory={article.category} tags={article.tags} />
-      </div>
+      {isWall ? (
+        <>
+          <h3>{displayTitle}</h3>
+          <p>{displaySummary}</p>
+          <div className="article-card-foot">
+            <span className="article-card-source">
+              <span
+                className="article-card-icon"
+                style={
+                  iconPalette
+                    ? { backgroundImage: `linear-gradient(135deg, ${iconPalette[0]}, ${iconPalette[1]})` }
+                    : undefined
+                }
+              >
+                <CategoryIcon
+                  category={article.category}
+                  icon={categoryIcons[article.category]}
+                  size={18}
+                />
+              </span>
+              <span className="article-card-source-copy">
+                <strong>{getCategoryLabel(article.category, t)}</strong>
+                {displayDate ? <em>{articleText.publishedOn(displayDate)}</em> : null}
+              </span>
+            </span>
+            <ArrowUpRight aria-hidden="true" className="article-card-arrow" size={16} />
+          </div>
+        </>
+      ) : (
+        <div>
+          <span className="article-date">
+            <Clock3 size={16} />
+            {displayDate ? articleText.publishedOn(displayDate) : article.category}
+          </span>
+          <h3>{displayTitle}</h3>
+          <p>{displaySummary}</p>
+          <CompactTagRow fallbackCategory={article.category} tags={article.tags} />
+        </div>
+      )}
     </a>
   );
 }
 
-function ArticleItemSkeleton() {
+function ArticleItemSkeleton({ variant = "list" }: { variant?: "list" | "wall" }) {
+  if (variant === "wall") {
+    return (
+      <div className="article-item article-item-skeleton" aria-hidden="true">
+        <h3><span className="skeleton-shimmer skeleton-line is-medium" /></h3>
+        <p>
+          <span className="skeleton-shimmer skeleton-line is-long" />
+          <span className="skeleton-shimmer skeleton-line is-long" />
+          <span className="skeleton-shimmer skeleton-line is-short" />
+        </p>
+        <div className="article-card-foot">
+          <span className="article-card-source">
+            <span className="article-card-source-copy">
+              <strong><span className="skeleton-shimmer skeleton-line is-short" /></strong>
+              <em><span className="skeleton-shimmer skeleton-line is-medium" /></em>
+            </span>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="article-item article-item-skeleton" aria-hidden="true">
       <div>
@@ -2230,6 +4650,7 @@ function AboutPage({
   const proxySettings = useProxySettings();
   const showSettingsSkeleton = useLoadingSkeleton(!siteSettingsLoaded);
   const aboutContent = getAboutContentSettings(siteSettings)[locale];
+  const aboutBody = splitMarkdownHero(aboutContent).body;
 
   return (
     <div className="home-shell">
@@ -2245,6 +4666,14 @@ function AboutPage({
       />
 
       <main className="category-page public-page about-page">
+        <section className="category-page-hero">
+          <PageHeroDecor variant="about" />
+          <div className="public-hero-copy">
+            <h1>{t.home.about}</h1>
+            <p>{t.publicMeta.aboutDescription}</p>
+          </div>
+        </section>
+
         <section className="public-page-body public-page-body-prose">
           <article className={`about-content ${!siteSettingsLoaded && !error ? "is-loading" : ""}`}>
             {error ? (
@@ -2258,7 +4687,7 @@ function AboutPage({
                 }
               >
                 <MarkdownContent
-                  content={aboutContent}
+                  content={aboutBody}
                   locale={locale}
                   proxySettings={proxySettings}
                 />
@@ -2310,6 +4739,10 @@ function LegalPage({
   const proxySettings = useProxySettings();
   const showSettingsSkeleton = useLoadingSkeleton(!siteSettingsLoaded);
   const content = getLegalContentSettings(siteSettings, kind)[locale];
+  const legalBody = splitMarkdownHero(content).body;
+  const legalTitle = getLegalPageContent(kind, locale, getSiteDisplayName(siteSettings)).title;
+  const legalDescription =
+    kind === "privacy" ? t.publicMeta.privacyDescription : t.publicMeta.termsDescription;
 
   return (
     <div className="home-shell">
@@ -2325,6 +4758,14 @@ function LegalPage({
       />
 
       <main className="category-page public-page legal-page">
+        <section className="category-page-hero">
+          <PageHeroDecor variant={kind === "privacy" ? "privacy" : "terms"} />
+          <div className="public-hero-copy">
+            <h1>{legalTitle}</h1>
+            <p>{legalDescription}</p>
+          </div>
+        </section>
+
         <section className="public-page-body public-page-body-prose">
           <article className="about-content">
             {error ? (
@@ -2338,7 +4779,7 @@ function LegalPage({
                 }
               >
                 <MarkdownContent
-                  content={content}
+                  content={legalBody}
                   locale={locale}
                   proxySettings={proxySettings}
                 />
@@ -2369,34 +4810,60 @@ function articleSearchDestination(article: ArticleSummary): SearchDestination {
   return { href: createArticleHref(article.slug), Icon: FileText, label: getArticleDisplayTitle(article), description: cleanArticleDisplayText(article.summary) };
 }
 
+function recentDestinationToSearchDestination(item: RecentDestination): SearchDestination {
+  return {
+    href: item.href,
+    Icon: item.kind === "article" ? FileText : Wrench,
+    label: item.label,
+    description: item.description
+  };
+}
+
 function getRecentSearchDestinations(candidates: SearchDestination[]) {
-  // 仅使用浏览器已有的本站历史和能识别的公开路径，不保存访问记录或查询参数。
+  // 仅使用浏览器已有的本站历史和本次会话内记住的详情页标题，不额外保存访问记录或查询参数。
   const nav = window.navigation;
-  const urls = nav?.currentEntry ? nav.entries().slice(0, Math.max(0, nav.currentEntry.index)).reverse().map(entry => entry.url) : [];
-  if (!urls.length) urls.push(document.referrer);
-  const known = new Map(candidates.map(item => [item.href, item]));
-  known.delete(window.location.pathname.replace(/\/+$/, "") || "/");
+  const urls: string[] = [];
+  if (nav?.currentEntry && typeof nav.entries === "function") {
+    try {
+      for (const entry of nav.entries().slice(0, nav.currentEntry.index + 1).reverse()) {
+        if (entry.url) urls.push(entry.url);
+      }
+    } catch {
+      urls.push(window.location.href);
+    }
+  } else {
+    urls.push(window.location.href);
+  }
+  if (document.referrer) urls.push(document.referrer);
+  const known = new Map(candidates.map((item) => [item.href, item]));
   const recent: SearchDestination[] = [];
+  const seen = new Set<string>();
   for (const href of urls) {
     if (!href) continue;
-    const url = new URL(href);
+    let url: URL;
+    try {
+      url = new URL(href);
+    } catch {
+      continue;
+    }
     if (url.origin !== window.location.origin) continue;
     const item = known.get(url.pathname.replace(/\/+$/, "") || "/");
-    if (!item) continue;
+    if (!item || seen.has(item.href)) continue;
+    seen.add(item.href);
     recent.push(item);
-    known.delete(item.href);
     if (recent.length === 5) break;
   }
   return recent;
 }
 
-function HomeHeader({
+export function HomeHeader({
   activePage,
   locale,
   onLocaleChange,
   onThemeChange,
   searchArticles = [],
   searchTools = [],
+  searchOpenRequest,
   showSearch = true,
   t,
   themeMode
@@ -2407,6 +4874,7 @@ function HomeHeader({
   onThemeChange: (themeMode: ThemeMode) => void;
   searchArticles?: ArticleSummary[];
   searchTools?: Tool[];
+  searchOpenRequest?: number;
   showSearch?: boolean;
   t: Messages;
   themeMode: ThemeMode;
@@ -2446,7 +4914,12 @@ function HomeHeader({
   } | null>(null);
   const [isRemoteToolSearchLoading, setIsRemoteToolSearchLoading] =
     useState(false);
-  const usesCommandKey = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod|iOS/i.test(navigator.platform || navigator.userAgent);
+  const [usesCommandKey, setUsesCommandKey] = useState(false);
+  useEffect(() => {
+    setUsesCommandKey(
+      /Mac|iPhone|iPad|iPod|iOS/i.test(navigator.platform || navigator.userAgent)
+    );
+  }, []);
   const searchShortcutLabel = usesCommandKey ? "⌘ K" : "Ctrl K";
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
   const searchPanelRef = useRef<HTMLDivElement>(null);
@@ -2677,8 +5150,10 @@ function HomeHeader({
 
     const scrollY = window.scrollY;
     const previousHtmlOverflow = document.documentElement.style.overflow;
+    const previousHtmlOverscroll = document.documentElement.style.overscrollBehavior;
     const previousScrollBehavior = document.documentElement.style.scrollBehavior;
     const previousOverflow = document.body.style.overflow;
+    const previousBodyOverscroll = document.body.style.overscrollBehavior;
     const previousPosition = document.body.style.position;
     const previousTop = document.body.style.top;
     const previousWidth = document.body.style.width;
@@ -2688,6 +5163,9 @@ function HomeHeader({
       document.documentElement.style.getPropertyValue("--overlay-scroll-offset");
 
     document.documentElement.style.overflow = "hidden";
+    document.documentElement.style.overscrollBehavior = "none";
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehavior = "none";
     document.documentElement.style.setProperty(
       "--overlay-scroll-offset",
       `${scrollY}px`
@@ -2701,7 +5179,9 @@ function HomeHeader({
 
     return () => {
       document.documentElement.style.overflow = previousHtmlOverflow;
+      document.documentElement.style.overscrollBehavior = previousHtmlOverscroll;
       document.body.style.overflow = previousOverflow;
+      document.body.style.overscrollBehavior = previousBodyOverscroll;
       document.body.style.position = previousPosition;
       document.body.style.top = previousTop;
       document.body.style.width = previousWidth;
@@ -2723,6 +5203,11 @@ function HomeHeader({
     };
   }, [shouldLockBodyScroll]);
 
+  useEffect(() => {
+    if (!searchOpenRequest) return;
+    openSearch();
+  }, [searchOpenRequest]);
+
   function openSearch() {
     setOpenMenu(null);
     closeMobileNavImmediately();
@@ -2736,13 +5221,40 @@ function HomeHeader({
     setIsSearchOpen(false);
   }
 
-  function handleSearchInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-    const target = searchPanelRef.current?.querySelector<HTMLAnchorElement>(".global-search-result.is-active");
-    if (target) {
+  function moveSearchSelection(delta: number) {
+    if (!resultKeys.length) return;
+    const currentIndex = activeSearchKey ? resultKeys.indexOf(activeSearchKey) : -1;
+    const baseIndex = currentIndex >= 0 ? currentIndex : delta > 0 ? -1 : 0;
+    const nextIndex = (baseIndex + delta + resultKeys.length) % resultKeys.length;
+    setSelectedSearchKey(resultKeys[nextIndex]);
+    // 焦点已在结果列表时让焦点跟随选中项，避免 Enter 触发旧链接；焦点在输入框时保持输入不中断。
+    if (document.activeElement?.matches(".global-search-result")) {
+      const anchors = searchPanelRef.current?.querySelectorAll<HTMLAnchorElement>(".global-search-result");
+      anchors?.[nextIndex]?.focus({ preventScroll: true });
+    }
+  }
+
+  function handleSearchPanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (!resultKeys.length) return;
+      event.preventDefault();
+      moveSearchSelection(event.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Enter") {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if ((event.target as HTMLElement | null)?.closest("a, button")) return;
+      const index = activeSearchKey ? resultKeys.indexOf(activeSearchKey) : -1;
+      const target = index >= 0
+        ? searchPanelRef.current?.querySelectorAll<HTMLAnchorElement>(".global-search-result")[index]
+        : null;
+      if (!target) return;
       event.preventDefault();
       target.click();
+      return;
     }
+    searchOverlayFocus.handleKeyDown(event);
   }
 
   function pointAtSearchResult(event: ReactPointerEvent<HTMLAnchorElement>, key: string) {
@@ -2854,9 +5366,15 @@ function HomeHeader({
       : commandActions
   ).slice(0, 5);
   const commandActionsByHref = new Map(commandActions.map(action => [action.href, action]));
+  const recentPageDestinations: SearchDestination[] = [
+    { href: "/privacy", Icon: Shield, label: t.home.privacy, description: t.publicMeta.privacyDescription },
+    { href: "/terms", Icon: FileText, label: t.home.terms, description: t.publicMeta.termsDescription }
+  ];
   const recent = isSearchOverlayOpen && !normalizedSearchQuery ? getRecentSearchDestinations([
-    ...mobileNavLinks.map(({ href, Icon, label }) =>
+    ...publicNavLinks.map(({ href, Icon, label }) =>
       commandActionsByHref.get(href) ?? { href, Icon, label, description: "" }),
+    ...recentPageDestinations,
+    ...readRecentDestinations().map(recentDestinationToSearchDestination),
     ...searchTools.map(toolSearchDestination), ...searchArticles.map(articleSearchDestination)
   ]) : [];
   const searchGroups: SearchGroup[] = normalizedSearchQuery ? [
@@ -2894,6 +5412,14 @@ function HomeHeader({
   useEffect(() => {
     if (selectedSearchKey !== null && selectedSearchKey !== activeSearchKey) setSelectedSearchKey(null);
   }, [selectedSearchKey, activeSearchKey]);
+  useEffect(() => {
+    if (!isSearchOverlayOpen || !activeSearchKey) return;
+    const index = resultKeys.indexOf(activeSearchKey);
+    if (index < 0) return;
+    searchPanelRef.current
+      ?.querySelectorAll<HTMLAnchorElement>(".global-search-result")[index]
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeSearchKey, isSearchOverlayOpen]);
   const shouldRenderSearchTrigger = canOpenGlobalSearch;
   const shouldRenderTopbarMenus = !isMobileNavVisible;
   const searchTriggerClassName = "search-box topbar-search search-trigger" + (showSearch ? "" : " mobile-only-search");
@@ -3082,7 +5608,7 @@ function HomeHeader({
             ref={searchPanelRef}
             className="global-search-panel"
             tabIndex={-1}
-            onKeyDown={searchOverlayFocus.handleKeyDown}
+            onKeyDown={handleSearchPanelKeyDown}
           >
             <div className="global-search-input-row">
               <Search size={16} aria-hidden="true" />
@@ -3094,7 +5620,6 @@ function HomeHeader({
                   if (value.trim().toLowerCase() !== normalizedSearchQuery) setSelectedSearchKey(null);
                   setSearchQuery(value);
                 }}
-                onKeyDown={handleSearchInputKeyDown}
                 placeholder={t.search.placeholder}
                 aria-label={t.search.trigger}
                 type="text"
@@ -3123,7 +5648,17 @@ function HomeHeader({
                         key={key}
                         onPointerMove={event => pointAtSearchResult(event, key)}
                         onFocus={() => setSelectedSearchKey(key)}
-                        onClick={closeSearch}
+                        onClick={() => {
+                          if (group.id === "tools" || group.id === "articles") {
+                            rememberRecentDestination({
+                              href: item.href,
+                              label: item.label,
+                              description: item.description,
+                              kind: group.id === "tools" ? "tool" : "article"
+                            });
+                          }
+                          closeSearch();
+                        }}
                       >
                         <item.Icon className="global-search-result-icon" size={15} aria-hidden="true" />
                         <span className="global-search-result-copy">
@@ -3143,6 +5678,26 @@ function HomeHeader({
                 </div>
               ) : null}
             </div>
+
+            <div className="global-search-hints" aria-hidden="true">
+              {resultKeys.length > 0 ? (
+                <>
+                  <span>
+                    <kbd>↑</kbd>
+                    <kbd>↓</kbd>
+                    {searchCommandText.hintNavigate}
+                  </span>
+                  <span>
+                    <kbd>↵</kbd>
+                    {searchCommandText.hintSelect}
+                  </span>
+                </>
+              ) : null}
+              <span className="is-right">
+                <kbd>Esc</kbd>
+                {searchCommandText.hintClose}
+              </span>
+            </div>
           </div>
         </div>
       ) : null}
@@ -3150,176 +5705,7 @@ function HomeHeader({
   );
 }
 
-function SectionTitle({ icon, title }: { icon: ReactNode; title: string }) {
-  return (
-    <h2 className="home-section-title">
-      {icon}
-      {title}
-    </h2>
-  );
-}
-
-function ToolCardSkeleton({ home = false }: { home?: boolean }) {
-  return (
-    <article aria-hidden="true" className={`tool-card tool-card-skeleton${home ? " home-tool-card" : ""}`}>
-      <div className="tool-card-media">
-        <div className="tool-preview-shell">
-          <div className="tool-image-link tool-card-skeleton-media" />
-        </div>
-      </div>
-      <div className="tool-body">
-        {home ? (
-          <h3><span className="skeleton-shimmer skeleton-line is-medium" /></h3>
-        ) : (
-          <div className="tool-heading">
-            <h2><span className="skeleton-shimmer skeleton-line is-medium" /></h2>
-          </div>
-        )}
-        <p>
-          <span className="skeleton-shimmer skeleton-line" />
-          <span className="skeleton-shimmer skeleton-line is-long" />
-        </p>
-        <div className="tool-card-footer">
-          <div className="tag-row-shell">
-            <div className="tag-row">
-              <span className="skeleton-shimmer skeleton-line is-short" />
-            </div>
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function ToolPreviewActions({ isGitHubPreview, priority, proxySettings, t, tool }: {
-  isGitHubPreview: boolean; priority?: boolean; proxySettings: ProxySettings; t: Messages; tool: Tool;
-}) {
-  return <a className="tool-preview-shell tool-detail-entry" href={toolPath(tool.id)} aria-label={t.actions.viewDetails + ": " + tool.name}>
-    <div className={`tool-image-link ${isGitHubPreview ? "is-github-preview" : ""}`}>
-      <ToolPreviewImage priority={priority} proxySettings={proxySettings} tool={tool} t={t} />
-      <span className="tool-card-overlay" aria-hidden="true">{t.actions.viewDetails}<ArrowUpRight size={24} /></span>
-    </div>
-  </a>;
-}
-
-function ToolPreviewImage({
-  priority = false,
-  proxySettings,
-  t,
-  tool
-}: {
-  priority?: boolean;
-  proxySettings: ProxySettings;
-  t: Messages;
-  tool: Tool;
-}) {
-  const source = proxifyUrl(createToolPreviewSource(tool), proxySettings, {
-    resourceType: "image"
-  });
-  const isGitHubPreview = usesGitHubOpenGraphPreview(tool);
-  const imageRef = useRef<HTMLImageElement | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-    setLoaded(false);
-  }, [source]);
-
-  useEffect(() => {
-    const image = imageRef.current;
-
-    if (image?.complete && image.naturalWidth > 0) {
-      setLoaded(true);
-    }
-  }, [source]);
-
-  if (!source || failed) {
-    return (
-      <span className="tool-image-fallback" aria-label={t.tool.previewAlt(tool.name)}>
-        <strong>{getToolInitials(tool.name)}</strong>
-        <small>{tool.name}</small>
-      </span>
-    );
-  }
-
-  return (
-    <>
-      <span className="tool-image-fallback" aria-hidden="true">
-        <strong>{getToolInitials(tool.name)}</strong>
-        <small>{tool.name}</small>
-      </span>
-      <img
-        className={`tool-image ${isGitHubPreview ? "is-github-preview" : ""} ${
-          loaded ? "is-loaded" : ""
-        }`}
-        ref={imageRef}
-        src={source}
-        alt={t.tool.previewAlt(tool.name)}
-        draggable={false}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        fetchPriority={priority ? "high" : "auto"}
-        onDragStart={preventCardDrag}
-        onLoad={() => setLoaded(true)}
-        onError={() => setFailed(true)}
-      />
-    </>
-  );
-}
-
-function HomeToolCard({
-  priority = false,
-  proxySettings,
-  tool,
-  t
-}: {
-  priority?: boolean;
-  proxySettings: ProxySettings;
-  tool: Tool;
-  t: Messages;
-}) {
-  const isGitHubPreview = usesGitHubOpenGraphPreview(tool);
-  const toolHref = toolPath(tool.id);
-
-  return (
-    <article className="tool-card home-tool-card">
-      <div className="tool-card-media">
-        <ToolPreviewActions
-          isGitHubPreview={isGitHubPreview}
-          priority={priority}
-          proxySettings={proxySettings}
-          tool={tool}
-          t={t}
-        />
-      </div>
-      <div className="tool-body">
-        <h3>
-          <a
-            className="tool-title-link"
-            href={toolHref}
-            draggable={false}
-            onDragStart={preventCardDrag}
-            onClick={blurActivatedLink}
-          >
-            {tool.name}
-          </a>
-        </h3>
-        <p>{tool.description}</p>
-        <div className="tool-card-footer">
-          <CompactTagRow fallbackCategory={tool.category} tags={tool.tags} />
-        </div>
-      </div>
-    </article>
-  );
-}
-
-type FooterLink = {
-  label: string;
-  href: string;
-};
-
-function HomeFooter({ t }: { t: Messages }) {
+export function HomeFooter({ t }: { t: Messages }) {
   const siteSettings = useSiteSettings();
   const proxySettings = useProxySettings();
   const footerSettings = getLocalizedFooterSettings(siteSettings, t);
@@ -3327,6 +5713,12 @@ function HomeFooter({ t }: { t: Messages }) {
     t === translations.en
       ? ". All rights reserved."
       : " \u7248\u6743\u6240\u6709\uff0c\u4fdd\u7559\u6240\u6709\u6743\u5229\u3002";
+  const sponsorHref = footerSettings.sponsorUrl
+    ? toSafeHref(proxifyUrl(footerSettings.sponsorUrl, proxySettings))
+    : "";
+  const authorHref = toSafeHref(
+    proxifyUrl(footerSettings.authorUrl, proxySettings)
+  );
 
   return (
     <footer className="home-footer">
@@ -3344,10 +5736,10 @@ function HomeFooter({ t }: { t: Messages }) {
                 proxySettings={proxySettings}
               />
             ))}
-            {footerSettings.sponsorUrl ? (
+            {sponsorHref ? (
               <a
                 className="coffee-button"
-                href={proxifyUrl(footerSettings.sponsorUrl, proxySettings)}
+                href={sponsorHref}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -3371,13 +5763,13 @@ function HomeFooter({ t }: { t: Messages }) {
       <div className="footer-bottom">
         <span>
           &copy; 2026{" "}
-          <a
-            href={proxifyUrl(footerSettings.authorUrl, proxySettings)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {footerSettings.authorName}
-          </a>
+          {authorHref ? (
+            <a href={authorHref} target="_blank" rel="noreferrer">
+              {footerSettings.authorName}
+            </a>
+          ) : (
+            <span>{footerSettings.authorName}</span>
+          )}
           {footerCopyrightSuffix}
         </span>
       </div>
@@ -3394,10 +5786,17 @@ function FooterIconLink({
 }) {
   const Icon = getFooterLinkIcon(link);
   const isExternal = link.href.startsWith("http");
+  const href = isExternal
+    ? toSafeExternalHref(proxifyUrl(link.href, proxySettings))
+    : toSafeHref(link.href);
+
+  if (!href) {
+    return null;
+  }
 
   return (
     <a
-      href={isExternal ? proxifyUrl(link.href, proxySettings) : link.href}
+      href={href}
       aria-label={link.label}
       target={isExternal ? "_blank" : undefined}
       rel={isExternal ? "noreferrer" : undefined}
@@ -3490,10 +5889,17 @@ function FooterColumn({
       <h3>{title}</h3>
       {links.map((link) => {
         const isExternal = link.href.startsWith("http");
+        const href = isExternal
+          ? toSafeExternalHref(proxifyUrl(link.href, proxySettings))
+          : toSafeHref(link.href);
+
+        if (!href) {
+          return null;
+        }
 
         return (
           <a
-            href={isExternal ? proxifyUrl(link.href, proxySettings) : link.href}
+            href={href}
             key={link.label}
             target={isExternal ? "_blank" : undefined}
             rel={isExternal ? "noreferrer" : undefined}
@@ -3503,59 +5909,5 @@ function FooterColumn({
         );
       })}
     </div>
-  );
-}
-
-function ToolCard({
-  priority = false,
-  proxySettings,
-  tool,
-  t
-}: {
-  priority?: boolean;
-  proxySettings: ProxySettings;
-  tool: Tool;
-  t: Messages;
-}) {
-  const isGitHubPreview = usesGitHubOpenGraphPreview(tool);
-  const toolHref = toolPath(tool.id);
-
-  return (
-    <article className="tool-card">
-      <div className="tool-card-media">
-        <ToolPreviewActions
-          isGitHubPreview={isGitHubPreview}
-          priority={priority}
-          proxySettings={proxySettings}
-          tool={tool}
-          t={t}
-        />
-      </div>
-      <div className="tool-body">
-        <div className="tool-heading">
-          <h2>
-            <a
-              className="tool-title-link"
-              href={toolHref}
-              draggable={false}
-              onDragStart={preventCardDrag}
-              onClick={blurActivatedLink}
-            >
-              {tool.name}
-            </a>
-          </h2>
-          {tool.featured ? (
-            <span className="featured-badge">
-              <Star size={13} fill="currentColor" />
-              {t.tool.featured}
-            </span>
-          ) : null}
-        </div>
-        <p>{tool.description}</p>
-        <div className="tool-card-footer">
-          <CompactTagRow fallbackCategory={tool.category} tags={tool.tags} />
-        </div>
-      </div>
-    </article>
   );
 }

@@ -4,6 +4,7 @@ import {
   InvalidRequestError,
   json,
   jsonError,
+  readJsonObject,
   requireAdmin,
   saveAdminPassword,
   verifyPassword,
@@ -17,9 +18,13 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     return unauthorized;
   }
 
-  return json({
-    settings: await getAdminSecuritySettings(env)
-  });
+  try {
+    return json({
+      settings: await getAdminSecuritySettings(env)
+    });
+  } catch (error) {
+    return writeErrorResponse(error, "Unable to load security settings.");
+  }
 };
 
 export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
@@ -29,7 +34,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as {
+    const payload = await readJsonObject(request) as {
       currentPassword?: unknown;
       newPassword?: unknown;
     };

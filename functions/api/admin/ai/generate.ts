@@ -2,18 +2,14 @@ import {
   generateAdminAi,
   writeAdminAiErrorResponse
 } from "../../../_ai";
-import { json, requireAdmin, type Env } from "../../../_shared";
+import { json, readJsonObject, requireAdmin, type Env } from "../../../_shared";
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as {
-      task?: unknown;
-      locale?: unknown;
-      input?: unknown;
-    };
+    const payload = await readJsonObject(request);
     const result = await generateAdminAi(
       env,
       payload.task,

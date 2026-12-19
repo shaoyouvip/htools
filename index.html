@@ -9,6 +9,8 @@
     />
     <meta name="robots" content="index,follow" />
     <link rel="icon" href="/htools-logo.png" type="image/png" sizes="512x512" data-htools-favicon="ico" />
+    <link rel="preload" href="/fonts/plus-jakarta-sans-700-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/dm-sans-400-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
     <link rel="alternate" type="application/rss+xml" title="HTools RSS" href="/rss.xml" />
     <link rel="alternate" type="application/feed+json" title="HTools JSON Feed" href="/rss.json" />
@@ -21,10 +23,16 @@
     </style>
     <script>
       (() => {
-        document.documentElement.dataset.jsBoot = "1";
-        window.setTimeout(() => {
-          delete document.documentElement.dataset.jsBoot;
-        }, 3000);
+        if (
+          document.documentElement.dataset.ssrArticle !== "true" &&
+          document.documentElement.dataset.ssrTool !== "true" &&
+          document.documentElement.dataset.ssrList !== "true"
+        ) {
+          document.documentElement.dataset.jsBoot = "1";
+          window.setTimeout(() => {
+            delete document.documentElement.dataset.jsBoot;
+          }, 3000);
+        }
         try {
           const storedMode = localStorage.getItem("htools_theme");
           const mode =

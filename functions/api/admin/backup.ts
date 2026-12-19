@@ -1,7 +1,10 @@
 import {
+  buildBatchedInsertStatements,
   CONTENT_SOURCE_SYNC_EPOCH_KEY,
   getDatabase,
   invalidatePublicApiCache,
+  isSafeContentSourceUrl,
+  isSafeHttpUrl,
   badRequest,
   json,
   jsonError,
@@ -288,145 +291,135 @@ async function restoreBackupData(db: D1Database, data: BackupData) {
     ...SAFE_SETTING_KEYS.map((key) =>
       db.prepare("DELETE FROM app_settings WHERE key = ?").bind(key)
     ),
-    ...data.tools.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO tools (
-             id, name, description, url, demo_url, image, category, tags,
-             github_language, github_license, featured, created_at, updated_at
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          row.id,
-          row.name,
-          row.description,
-          row.url,
-          row.demo_url ?? "",
-          row.image,
-          row.category,
-          row.tags,
-          row.github_language ?? "",
-          row.github_license ?? "",
-          row.featured,
-          row.created_at,
-          row.updated_at
-        )
+    ...buildBatchedInsertStatements(
+      db,
+      "tools",
+      [
+        "id", "name", "description", "url", "demo_url", "image", "category",
+        "tags", "github_language", "github_license", "featured", "created_at",
+        "updated_at"
+      ],
+      data.tools.map((row) => [
+        row.id,
+        row.name,
+        row.description,
+        row.url,
+        row.demo_url ?? "",
+        row.image,
+        row.category,
+        row.tags,
+        row.github_language ?? "",
+        row.github_license ?? "",
+        row.featured,
+        row.created_at,
+        row.updated_at
+      ])
     ),
-    ...data.telegramMessages.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO telegram_messages (
-             id, resource_type, resource_id, custom_title, resource_data, category, chat_id, target_ref,
-             message_id, message_markdown,
-             media_enabled, media_url, last_pushed_hash, sent_at, updated_at,
-             last_pushed_media_enabled
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          row.id,
-          row.resource_type,
-          row.resource_id,
-          row.custom_title,
-          row.resource_data ?? "",
-          row.category ?? "",
-          row.chat_id,
-          row.target_ref,
-          row.message_id,
-          row.message_markdown,
-          row.media_enabled,
-          row.media_url,
-          row.last_pushed_hash,
-          row.sent_at,
-          row.updated_at,
-          row.last_pushed_media_enabled
-        )
+    ...buildBatchedInsertStatements(
+      db,
+      "telegram_messages",
+      [
+        "id", "resource_type", "resource_id", "custom_title", "resource_data",
+        "category", "chat_id", "target_ref", "message_id", "message_markdown",
+        "media_enabled", "media_url", "last_pushed_hash", "sent_at",
+        "updated_at", "last_pushed_media_enabled"
+      ],
+      data.telegramMessages.map((row) => [
+        row.id,
+        row.resource_type,
+        row.resource_id,
+        row.custom_title,
+        row.resource_data ?? "",
+        row.category ?? "",
+        row.chat_id,
+        row.target_ref,
+        row.message_id,
+        row.message_markdown,
+        row.media_enabled,
+        row.media_url,
+        row.last_pushed_hash,
+        row.sent_at,
+        row.updated_at,
+        row.last_pushed_media_enabled
+      ])
     ),
-    ...data.articles.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO articles (
-             id, slug, title, summary, content, cover_image, category, tags,
-             published, created_at, updated_at, published_at, content_item_id
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          row.id,
-          row.slug,
-          row.title,
-          row.summary,
-          row.content,
-          row.cover_image ?? "",
-          row.category,
-          row.tags,
-          row.published,
-          row.created_at,
-          row.updated_at,
-          row.published_at,
-          row.content_item_id
-        )
+    ...buildBatchedInsertStatements(
+      db,
+      "articles",
+      [
+        "id", "slug", "title", "summary", "content", "cover_image", "category",
+        "tags", "published", "created_at", "updated_at", "published_at",
+        "content_item_id"
+      ],
+      data.articles.map((row) => [
+        row.id,
+        row.slug,
+        row.title,
+        row.summary,
+        row.content,
+        row.cover_image ?? "",
+        row.category,
+        row.tags,
+        row.published,
+        row.created_at,
+        row.updated_at,
+        row.published_at,
+        row.content_item_id
+      ])
     ),
-    ...data.contentSources.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO content_sources (
-             id, title, url, site_url, description, category, tags, enabled,
-             created_at, updated_at, last_synced_at
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          row.id,
-          row.title,
-          row.url,
-          row.site_url ?? "",
-          row.description,
-          row.category,
-          row.tags,
-          row.enabled,
-          row.created_at,
-          row.updated_at,
-          row.last_synced_at
-        )
+    ...buildBatchedInsertStatements(
+      db,
+      "content_sources",
+      [
+        "id", "title", "url", "site_url", "description", "category", "tags",
+        "enabled", "created_at", "updated_at", "last_synced_at"
+      ],
+      data.contentSources.map((row) => [
+        row.id,
+        row.title,
+        row.url,
+        row.site_url ?? "",
+        row.description,
+        row.category,
+        row.tags,
+        row.enabled,
+        row.created_at,
+        row.updated_at,
+        row.last_synced_at
+      ])
     ),
-    ...data.contentItems.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO content_items (
-             id, source_id, external_id, title, summary, content, url, author,
-             cover_image, category, tags, published_at, synced_at, created_at,
-             updated_at, article_id
-           )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          row.id,
-          row.source_id,
-          row.external_id,
-          row.title,
-          row.summary,
-          row.content,
-          row.url,
-          row.author,
-          row.cover_image ?? "",
-          row.category,
-          row.tags,
-          row.published_at,
-          row.synced_at,
-          row.created_at,
-          row.updated_at,
-          row.article_id
-        )
+    ...buildBatchedInsertStatements(
+      db,
+      "content_items",
+      [
+        "id", "source_id", "external_id", "title", "summary", "content", "url",
+        "author", "cover_image", "category", "tags", "published_at",
+        "synced_at", "created_at", "updated_at", "article_id"
+      ],
+      data.contentItems.map((row) => [
+        row.id,
+        row.source_id,
+        row.external_id,
+        row.title,
+        row.summary,
+        row.content,
+        row.url,
+        row.author,
+        row.cover_image ?? "",
+        row.category,
+        row.tags,
+        row.published_at,
+        row.synced_at,
+        row.created_at,
+        row.updated_at,
+        row.article_id
+      ])
     ),
-    ...data.settings.map((row) =>
-      db
-        .prepare(
-          `INSERT INTO app_settings (key, value, updated_at)
-           VALUES (?, ?, ?)`
-        )
-        .bind(row.key, row.value, row.updated_at)
+    ...buildBatchedInsertStatements(
+      db,
+      "app_settings",
+      ["key", "value", "updated_at"],
+      data.settings.map((row) => [row.key, row.value, row.updated_at])
     )
   ];
 
@@ -663,14 +656,15 @@ function assertUnique<T>(
 function normalizeToolRow(value: unknown, index: number, now: string): ToolRow {
   const row = readRecord(value, `tools[${index}]`);
   const createdAt = readString(row.created_at) || now;
+  const id = readRequiredString(row.id, `tools[${index}].id`);
 
   return {
-    id: readRequiredString(row.id, `tools[${index}].id`),
+    id,
     name: readRequiredString(row.name, `tools[${index}].name`),
     description: readString(row.description),
-    url: readRequiredString(row.url, `tools[${index}].url`),
-    demo_url: readString(row.demo_url),
-    image: readString(row.image),
+    url: readRequiredHttpUrl(row.url, `tools[${index}].url`, "tool", id),
+    demo_url: readOptionalHttpUrl(row.demo_url, `tools[${index}].demo_url`, "tool", id),
+    image: readOptionalHttpUrl(row.image, `tools[${index}].image`, "tool", id),
     category: readRequiredString(row.category, `tools[${index}].category`),
     tags: normalizeTags(row.tags),
     github_language: readString(row.github_language),
@@ -688,14 +682,15 @@ function normalizeArticleRow(
 ): ArticleRow {
   const row = readRecord(value, `articles[${index}]`);
   const createdAt = readString(row.created_at) || now;
+  const id = readRequiredString(row.id, `articles[${index}].id`);
 
   return {
-    id: readRequiredString(row.id, `articles[${index}].id`),
+    id,
     slug: readRequiredString(row.slug, `articles[${index}].slug`),
     title: readRequiredString(row.title, `articles[${index}].title`),
     summary: readString(row.summary),
     content: readString(row.content),
-    cover_image: readString(row.cover_image),
+    cover_image: readOptionalHttpUrl(row.cover_image, `articles[${index}].cover_image`, "article", id),
     category: readString(row.category),
     tags: normalizeTags(row.tags),
     published: readIntegerFlag(row.published, 1),
@@ -713,12 +708,13 @@ function normalizeContentSourceRow(
 ): ContentSourceRow {
   const row = readRecord(value, `contentSources[${index}]`);
   const createdAt = readString(row.created_at) || now;
+  const id = readRequiredString(row.id, `contentSources[${index}].id`);
 
   return {
-    id: readRequiredString(row.id, `contentSources[${index}].id`),
+    id,
     title: readRequiredString(row.title, `contentSources[${index}].title`),
-    url: readRequiredString(row.url, `contentSources[${index}].url`),
-    site_url: readString(row.site_url),
+    url: readRequiredContentSourceUrl(row.url, `contentSources[${index}].url`, "content source", id),
+    site_url: readOptionalHttpUrl(row.site_url, `contentSources[${index}].site_url`, "content source", id),
     description: readString(row.description),
     category: readString(row.category),
     tags: normalizeTags(row.tags),
@@ -736,17 +732,18 @@ function normalizeContentItemRow(
 ): ContentItemRow {
   const row = readRecord(value, `contentItems[${index}]`);
   const createdAt = readString(row.created_at) || now;
+  const id = readRequiredString(row.id, `contentItems[${index}].id`);
 
   return {
-    id: readRequiredString(row.id, `contentItems[${index}].id`),
+    id,
     source_id: readRequiredString(row.source_id, `contentItems[${index}].source_id`),
     external_id: readRequiredString(row.external_id, `contentItems[${index}].external_id`),
     title: readRequiredString(row.title, `contentItems[${index}].title`),
     summary: readString(row.summary),
     content: readString(row.content),
-    url: readRequiredString(row.url, `contentItems[${index}].url`),
+    url: readRequiredHttpUrl(row.url, `contentItems[${index}].url`, "content item", id),
     author: readString(row.author),
-    cover_image: readString(row.cover_image),
+    cover_image: readOptionalHttpUrl(row.cover_image, `contentItems[${index}].cover_image`, "content item", id),
     category: readString(row.category),
     tags: normalizeTags(row.tags),
     published_at: readNullableString(row.published_at),
@@ -868,6 +865,55 @@ function readRequiredString(value: unknown, field: string) {
 
   if (!text) {
     throw new Error(`${field} is required.`);
+  }
+
+  return text;
+}
+
+function readRequiredHttpUrl(
+  value: unknown,
+  field: string,
+  resource: string,
+  recordId: string
+) {
+  const text = readRequiredString(value, field);
+
+  if (!isSafeHttpUrl(text)) {
+    throw new BackupDataError(`${field} must be a valid http(s) URL.`, resource, recordId);
+  }
+
+  return text;
+}
+
+function readRequiredContentSourceUrl(
+  value: unknown,
+  field: string,
+  resource: string,
+  recordId: string
+) {
+  const text = readRequiredString(value, field);
+
+  if (!isSafeContentSourceUrl(text)) {
+    throw new BackupDataError(`${field} must be a valid http(s) URL.`, resource, recordId);
+  }
+
+  return text;
+}
+
+function readOptionalHttpUrl(
+  value: unknown,
+  field: string,
+  resource: string,
+  recordId: string
+) {
+  const text = readString(value);
+
+  if (!text.trim()) {
+    return "";
+  }
+
+  if (!isSafeHttpUrl(text)) {
+    throw new BackupDataError(`${field} must be a valid http(s) URL.`, resource, recordId);
   }
 
   return text;

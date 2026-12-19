@@ -1,4 +1,10 @@
-import { getDatabase, json, jsonError, type Env } from "../_shared";
+import {
+  getDatabase,
+  getPublicApiCacheVersion,
+  json,
+  jsonError,
+  type Env
+} from "../_shared";
 
 type SubmissionCheckPayload = {
   url?: unknown;
@@ -43,17 +49,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       });
     }
 
-    const db = await getDatabase(env);
-    const result = await db
-      .prepare("SELECT url, demo_url FROM tools")
-      .all<{ url: string; demo_url: string }>();
-    const exists = (result.results ?? []).some(
-      (tool) =>
-        getCanonicalSubmissionUrl(tool.url) === canonicalUrl ||
-        (tool.demo_url && getCanonicalSubmissionUrl(tool.demo_url) === canonicalUrl)
-    );
-
-    return json({ exists });
+    const existingUrls = await loadCanonicalToolUrls(env);
+    return json({ exists: existingUrls.has(canonicalUrl) });
   } catch (error) {
     if (error instanceof SubmissionPayloadError) {
       return jsonError(error.message, "INVALID_REQUEST", { status: error.status });
@@ -101,6 +98,60 @@ async function readLimitedJsonBody(request: Request) {
   } catch {
     throw new SubmissionPayloadError("The request body must be valid JSON.");
   }
+}
+
+async function loadCanonicalToolUrls(env: Env) {
+  const cache = typeof caches !== "undefined"
+    ? ((caches as CacheStorage & { default?: Cache }).default ?? null)
+    : null;
+  const version = await getPublicApiCacheVersion(env);
+  const cacheKey = new Request(
+    `https://htools-public-api-cache.invalid/submission-check/${encodeURIComponent(version)}`,
+    { method: "GET" }
+  );
+
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const data = (await cached.json()) as unknown;
+        if (Array.isArray(data) && data.every((item) => typeof item === "string")) {
+          return new Set(data);
+        }
+      }
+    } catch {
+      /* 缓存异常时回退数据库查询。 */
+    }
+  }
+
+  const db = await getDatabase(env);
+  const result = await db
+    .prepare("SELECT url, demo_url FROM tools")
+    .all<{ url: string; demo_url: string }>();
+  const urls = new Set<string>();
+  for (const tool of result.results ?? []) {
+    const canonical = getCanonicalSubmissionUrl(tool.url);
+    if (canonical) urls.add(canonical);
+    if (tool.demo_url) {
+      const demo = getCanonicalSubmissionUrl(tool.demo_url);
+      if (demo) urls.add(demo);
+    }
+  }
+
+  if (cache) {
+    try {
+      await cache.put(
+        cacheKey,
+        new Response(JSON.stringify([...urls]), {
+          headers: { "Cache-Control": `public, max-age=${RATE_LIMIT_WINDOW_SECONDS + 5}` }
+        })
+      );
+    } catch {
+      /* 写入缓存失败不影响查重结果。 */
+    }
+  }
+
+  return urls;
 }
 
 async function checkSubmissionRateLimit(request: Request) {

@@ -7,7 +7,8 @@ import {
   loadPublicArticles,
   loadPublicSiteIdentity,
   parsePublicArticleTags,
-  parsePublicDate
+  parsePublicDate,
+  stripMarkdown
 } from "./_public-discovery";
 
 const RSS_HEADERS = {
@@ -69,22 +70,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   return new Response(xml, { headers: RSS_HEADERS });
 };
-
-function stripMarkdown(value: string) {
-  return value
-    .replace(/`{3,}[\s\S]*?`{3,}/g, " ")
-    .replace(/!\[([^\]]*)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/^>\s?/gm, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+(?:#[\p{L}\p{N}_-]+\s*){2,}(?:频道\s*[|｜]\s*聊天)?\s*$/u, "")
-    .replace(/[*_~|]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 500);
-}
 
 function escapeXml(value: string) {
   return value

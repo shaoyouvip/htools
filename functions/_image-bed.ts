@@ -2,6 +2,7 @@ import {
   getDatabase,
   InvalidRequestError,
   jsonError,
+  normalizeSafeFetchUrl,
   writeErrorResponse,
   type Env
 } from "./_shared";
@@ -82,7 +83,10 @@ function normalizeBaseUrl(value: unknown) {
     url.password = "";
     url.search = "";
     url.hash = "";
-    return `${url.origin}${url.pathname.replace(/\/?$/, "/")}`;
+    const safeUrl = normalizeSafeFetchUrl(url.toString());
+    if (!safeUrl) return "";
+    const normalized = new URL(safeUrl);
+    return `${normalized.origin}${normalized.pathname.replace(/\/?$/, "/")}`;
   } catch {
     return "";
   }
@@ -247,6 +251,7 @@ export async function uploadImageToImageBed(env: Env, file: File) {
       method: "POST",
       headers: { Authorization: `Bearer ${env.IMGBED_TOKEN!.trim()}` },
       body,
+      redirect: "manual",
       signal: AbortSignal.timeout(IMAGE_UPLOAD_TIMEOUT_MS)
     });
   } catch (error) {
@@ -259,6 +264,9 @@ export async function uploadImageToImageBed(env: Env, file: File) {
     );
   }
 
+  if (response.status >= 300 && response.status < 400) {
+    throw new ImageBedError("Image bed rejected the upload.", "IMAGE_UPLOAD_FAILED", 502);
+  }
   if (!response.ok) {
     throw new ImageBedError("Image bed rejected the upload.", "IMAGE_UPLOAD_FAILED", 502);
   }

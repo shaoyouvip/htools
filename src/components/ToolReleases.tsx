@@ -20,7 +20,7 @@ export default function ToolReleases({
   toolId: string;
 }) {
   const text = toolDetailText[locale];
-  const [data, setData] = useState<PublicToolReleases | null>(() => readCachedToolReleases(toolId));
+  const [data, setData] = useState<PublicToolReleases | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {

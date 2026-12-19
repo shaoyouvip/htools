@@ -266,6 +266,65 @@ export function getArticleDisplayTitle({
   return truncateArticleDisplayTitle(cleanedTitle || summaryText || "Untitled");
 }
 
+const ARTICLE_CARD_TITLE_UNITS_PER_LINE = 18;
+const ARTICLE_CARD_SUMMARY_UNITS_PER_LINE = 23;
+const ARTICLE_CARD_GAP_WEIGHT = 0.5;
+
+function countArticleCardTextUnits(text: string) {
+  let units = 0;
+  for (const char of text) {
+    units += char.charCodeAt(0) > 255 ? 1 : 0.55;
+  }
+  return units;
+}
+
+export function estimateArticleCardWeight({
+  content = "",
+  summary,
+  title
+}: Pick<Article, "summary" | "title"> & Partial<Pick<Article, "content">>) {
+  const titleLines = Math.min(
+    2,
+    Math.max(
+      1,
+      Math.ceil(
+        countArticleCardTextUnits(getArticleDisplayTitle({ content, summary, title })) /
+          ARTICLE_CARD_TITLE_UNITS_PER_LINE
+      )
+    )
+  );
+  const summaryLines = Math.min(
+    5,
+    Math.max(
+      1,
+      Math.ceil(
+        countArticleCardTextUnits(cleanArticleDisplayText(summary)) /
+          ARTICLE_CARD_SUMMARY_UNITS_PER_LINE
+      )
+    )
+  );
+  return titleLines * 1.03 + summaryLines;
+}
+
+export function distributeArticleWallColumns<
+  T extends Pick<Article, "summary" | "title"> & Partial<Pick<Article, "content">>
+>(articles: T[], columnCount: number) {
+  const columns = Array.from({ length: Math.max(1, Math.floor(columnCount)) }, () => ({
+    articles: [] as T[],
+    weight: 0
+  }));
+
+  for (const article of articles) {
+    const target = columns.reduce((shortest, column) =>
+      column.weight < shortest.weight ? column : shortest
+    );
+    target.articles.push(article);
+    target.weight += estimateArticleCardWeight(article) + ARTICLE_CARD_GAP_WEIGHT;
+  }
+
+  return columns.map((column) => column.articles);
+}
+
 function shouldDeriveArticleDisplayTitle(
   title: string,
   contentText: string,

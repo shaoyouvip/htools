@@ -9,7 +9,7 @@ import {
 } from "../../shared/github-releases";
 import { requestJsonWithTimeout } from "../api-client";
 import type { Locale, Messages } from "../i18n";
-import { proxifyUrl } from "../proxy";
+import { proxifyUrl, toSafeExternalHref } from "../proxy";
 import { SiteBrandMark } from "../shared-ui";
 import { useToast } from "../toast-context";
 import type { ProxySettings } from "../types";
@@ -186,7 +186,7 @@ export function AdminAppAboutDialog({
   }, [fetchUpdate]);
 
   const latestRelease = data ? getLatestStableRelease(data.releases) : null;
-  const latestReleaseUrl = proxifyUrl(latestRelease?.url || APP_RELEASES_URL, proxySettings);
+  const latestReleaseUrl = toSafeExternalHref(proxifyUrl(latestRelease?.url || APP_RELEASES_URL, proxySettings));
   const latestTime = latestRelease
     ? beijingMinute(Date.parse(latestRelease.publishedAt))
     : "";
@@ -295,7 +295,7 @@ export function AdminAppAboutDialog({
                         )}
                         <a
                           className="admin-about-release-link"
-                          href={proxifyUrl(release.url, proxySettings)}
+                          href={toSafeExternalHref(proxifyUrl(release.url, proxySettings))}
                           rel="noreferrer"
                           target="_blank"
                         >

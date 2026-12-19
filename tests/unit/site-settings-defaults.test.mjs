@@ -490,6 +490,9 @@ test("legal pages fall back to templates that carry the current site name", () =
 });
 
 test("about content still accepts the retired plain-string shape", () => {
+  assert.ok(!/^#\s/.test(siteHelpers.DEFAULT_SITE_SETTINGS.aboutContent.zh));
+  assert.ok(!/^#\s/.test(siteHelpers.DEFAULT_SITE_SETTINGS.aboutContent.en));
+
   const fromString = siteHelpers.getAboutContentSettings({
     ...emptySite,
     aboutContent: "旧格式纯字符串"

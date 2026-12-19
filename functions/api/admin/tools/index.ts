@@ -5,6 +5,7 @@ import {
   json,
   jsonError,
   parseOptionalToolCreatedAt,
+  readJsonObject,
   requireAdmin,
   toolFromRow,
   validateToolPayload,
@@ -36,7 +37,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const db = await getDatabase(env);
-    const rawBody = (await request.json()) as object;
+    const rawBody = await readJsonObject(request);
     const payload = validateToolPayload(rawBody);
     const customCreatedAt = parseOptionalToolCreatedAt(rawBody);
     const id = createId(payload.name);

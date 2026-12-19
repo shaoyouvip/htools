@@ -81,7 +81,8 @@ test("IPv6 字面量与内网主机名在发起请求前被拒绝", async (t) =>
     ["ipv6-loopback", "http://[::1]:8788/"],
     ["ipv6-private", "http://[fd00::1]/"],
     ["ipv4-mapped", "http://[::ffff:127.0.0.1]/"],
-    ["local-name", "http://router.local/"]
+    ["local-name", "http://router.local/"],
+    ["home-arpa", "http://router.home.arpa/"]
   ];
   const { env } = fixture(t, tools);
   const calls = mockFetch(t, {});

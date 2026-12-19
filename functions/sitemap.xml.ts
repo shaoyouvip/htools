@@ -28,7 +28,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const db = await getDatabase(env);
-    const tools = await db.prepare("SELECT id, updated_at FROM tools ORDER BY id").all<{ id: string; updated_at: string }>();
+    const tools = await db.prepare(
+      "SELECT id, updated_at FROM tools ORDER BY id LIMIT 1000"
+    ).all<{ id: string; updated_at: string }>();
     latestToolDate = getLatestPublicDate(tools.results.map((tool) => tool.updated_at));
     for (const tool of tools.results) {
       dynamicUrls.push(createUrlEntry(request.url, toolPath(tool.id), "weekly", "0.7", tool.updated_at));

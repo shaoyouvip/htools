@@ -60,6 +60,40 @@ export type Messages = {
     latestArticles: string;
     moreTools: string;
     moreArticles: string;
+    heroStatsTools: string;
+    heroStatsCategories: string;
+    heroStatsUpdated: string;
+    heroStatsLanguages: string;
+    previewLabel: string;
+    previewSearchPlaceholder: string;
+    previewSearchSuggestTitle: string;
+    previewSearchHintSelect: string;
+    previewSearchHintOpen: string;
+    previewSearchHintClose: string;
+    previewSidebarTitle: string;
+    previewAllTools: string;
+    categoriesMarqueeLabel: string;
+    marqueeTitle: string;
+    marqueeCardMeta: string;
+    audienceTitle: string;
+    audienceDescription: string;
+    audienceCards: { title: string; description: string }[];
+    featuresTitle: string;
+    featuresDescription: string;
+    features: { tag: string; title: string; description: string }[];
+    featureAllCategories: string;
+    featureCategoryTools: (count: number) => string;
+    featureSubmitRepo: string;
+    featureSubmitName: string;
+    featureSubmitCategory: string;
+    featureSubmitDescription: string;
+    featureSubmitHint: string;
+    latestToolsDescription: string;
+    latestArticlesDescription: string;
+    faqTitle: string;
+    faqItems: (siteName: string) => { question: string; answer: string }[];
+    ctaTitle: string;
+    ctaDescription: string;
     footerDescription: string;
     footerProduct: string;
     footerSupport: string;
@@ -76,6 +110,14 @@ export type Messages = {
   articlesPage: {
     title: string;
     description: string;
+    allPosts: string;
+    latestPost: string;
+    showLatestCard: string;
+  };
+  toolsPage: {
+    allTools: string;
+    featuredTool: string;
+    showFeaturedCard: string;
   };
   pagination: {
     label: string;
@@ -83,6 +125,10 @@ export type Messages = {
     next: string;
     page: (page: number) => string;
     more: string;
+  };
+  categoryScroll: {
+    previous: string;
+    next: string;
   };
   publicMeta: {
     aboutDescription: string;
@@ -130,6 +176,9 @@ export type Messages = {
     submitTool: string;
     about: string;
     admin: string;
+    hintNavigate: string;
+    hintSelect: string;
+    hintClose: string;
   };
   theme: {
     light: string;
@@ -156,13 +205,13 @@ export type Messages = {
     heading: string;
     description: string;
     guideIntroTitle: string;
-    guideIntroDescription: string;
+    guideIntroDescription: (siteName: string) => string;
     guideTitle: string;
     guideDescription: string;
     guideContentTitle: string;
     guideContentDescription: string;
     guideReviewTitle: string;
-    guideReviewDescription: string;
+    guideReviewDescription: (siteName: string) => string;
     guideAfterTitle: string;
     guideAfterDescription: string;
     namePlaceholder: string;

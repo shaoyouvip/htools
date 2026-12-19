@@ -2,9 +2,16 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
-const state = { loaderCalls: [], cacheOptions: [], loaderError: "" };
+const state = { loaderCalls: [], cacheOptions: [], loaderError: "", loaderErrorMessage: "" };
 const fakeShared = `data:text/javascript;base64,${Buffer.from(`
-export const PUBLIC_API_CACHE_KEYS = { toolRepo: "tool-repo-v1" };
+export const PUBLIC_API_CACHE_KEYS = { toolRepo: "tool-repo-v2" };
+export class GitHubMetadataError extends Error {
+  constructor(code, message = code) {
+    super(message);
+    this.name = "GitHubMetadataError";
+    this.code = code;
+  }
+}
 export const getDatabase = async env => env.DB;
 export const json = (body, init = {}) => Response.json(body, init);
 export const cachedPublicJson = async (_request, load, options) => {
@@ -12,8 +19,8 @@ export const cachedPublicJson = async (_request, load, options) => {
   return Response.json(await load());
 };
 export const loadGitHubToolMetadata = async (url, options) => {
-  state.loaderCalls.push({ url, token: options.token });
-  if (state.loaderError) throw new Error(state.loaderError);
+  state.loaderCalls.push({ url, token: options.token, requirePublic: options.requirePublic });
+  if (state.loaderError) throw new GitHubMetadataError(state.loaderError, state.loaderErrorMessage || state.loaderError);
   return {
     owner: "example",
     repo: "project",
@@ -100,10 +107,11 @@ function databaseFor(url) {
   };
 }
 
-test("repo route validates the current tool, uses GITHUB_TOKEN, and caches for 24 hours", async () => {
+test("repo route validates the current tool, uses GITHUB_TOKEN, requires public repos, and caches for 24 hours", async () => {
   state.loaderCalls = [];
   state.cacheOptions = [];
   state.loaderError = "";
+  state.loaderErrorMessage = "";
   const response = await route.onRequestGet({
     request: new Request("https://example.com/api/tools/example/repo"),
     env: { DB: databaseFor("https://github.com/example/project"), GITHUB_TOKEN: "secret" },
@@ -115,12 +123,17 @@ test("repo route validates the current tool, uses GITHUB_TOKEN, and caches for 2
   const body = await response.json();
   assert.equal(body.stars, 42);
   assert.equal(body.language, "TypeScript");
-  assert.deepEqual(state.loaderCalls, [{ url: "https://github.com/example/project", token: "secret" }]);
-  assert.equal(state.cacheOptions[0].cacheKey, "tool-repo-v1:example/project");
+  assert.deepEqual(state.loaderCalls, [{
+    url: "https://github.com/example/project",
+    token: "secret",
+    requirePublic: true
+  }]);
+  assert.equal(state.cacheOptions[0].cacheKey, "tool-repo-v2:example/project");
+  assert.equal(state.cacheOptions[0].cacheVersion, "2");
   assert.equal(state.cacheOptions[0].ttlSeconds, 86400);
 });
 
-test("repo route rejects query parameters, non-GitHub tools, and maps rate limits", async () => {
+test("repo route rejects query parameters, non-GitHub tools, and maps metadata errors", async () => {
   state.loaderCalls = [];
   const invalid = await route.onRequestGet({
     request: new Request("https://example.com/api/tools/example/repo?repo=other/repo"),
@@ -139,16 +152,27 @@ test("repo route rejects query parameters, non-GitHub tools, and maps rate limit
   assert.equal(nonGithub.status, 404);
   assert.deepEqual(state.loaderCalls, []);
 
-  state.loaderError = "GitHub API rate limit reached. Try again later.";
-  const limited = await route.onRequestGet({
-    request: new Request("https://example.com/api/tools/example/repo"),
-    env: { DB: databaseFor("https://github.com/example/project") },
-    params: { id: "example" },
-    waitUntil() {}
-  });
-  assert.equal(limited.status, 503);
-  assert.equal(limited.headers.get("Cache-Control"), "no-store");
+  const cases = [
+    ["not_found", "GitHub repository not found.", 404, "not_found"],
+    ["failed", "GitHub API request failed with status 401.", 502, "failed"],
+    ["rate_limited", "GitHub API rate limit reached. Try again later.", 503, "rate_limited"],
+    ["timed_out", "GitHub metadata request timed out.", 504, "timed_out"]
+  ];
+  for (const [code, message, status, bodyCode] of cases) {
+    state.loaderError = code;
+    state.loaderErrorMessage = message;
+    const response = await route.onRequestGet({
+      request: new Request("https://example.com/api/tools/example/repo"),
+      env: { DB: databaseFor("https://github.com/example/project") },
+      params: { id: "example" },
+      waitUntil() {}
+    });
+    assert.equal(response.status, status, code);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal((await response.json()).code, bodyCode);
+  }
   state.loaderError = "";
+  state.loaderErrorMessage = "";
 });
 
 test("browser loaders cache tool repo and releases in sessionStorage for 10 minutes", async () => {

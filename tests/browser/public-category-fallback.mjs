@@ -60,7 +60,7 @@ function installResponses() {
       const offset = (page - 1) * limit;
       state.tools.push({ page, limit, category, counts: url.searchParams.get("counts") });
       return json({ tools: matches.slice(offset, offset + limit), hasMore: offset + limit < matches.length,
-        limit, nextCursor: null, total: null, categoryCounts: null, featuredTotal: null });
+        limit, nextCursor: null, total: matches.length, categoryCounts: null, featuredTotal: null });
     }
     if (url.pathname === "/api/articles") {
       state.articles += 1;
@@ -77,17 +77,17 @@ function installResponses() {
 }
 
 function readState() {
-  const nav = document.querySelector(".category-pagination");
+  const nav = document.querySelector(".blog-pagination");
   const retry = [...document.querySelectorAll('button')].find((button) =>
     /retry|try again|reload|重试|重新加载/i.test(button.textContent));
   return {
-    titles: [...document.querySelectorAll(".tool-grid .tool-title-link")].map((item) => item.textContent.trim()),
-    categories: [...document.querySelectorAll(".category-rail .category-item")].map((item) => item.textContent.trim()),
+    titles: [...document.querySelectorAll(".blog-grid .blog-card-title")].map((item) => item.textContent.trim()),
+    categories: [...document.querySelectorAll(".blog-filter")].map((item) => item.textContent.trim()),
     page: nav?.querySelector('[aria-current="page"]')?.textContent.trim() ?? null,
     pageNumbers: nav ? [...nav.querySelectorAll('button')].map((button) => button.textContent.trim()).filter((value) => /^\d+$/.test(value)) : [],
     nav: Boolean(nav),
-    nextEnabled: Boolean(nav?.querySelector('[aria-label="Next page"]:not(:disabled)')),
-    previousEnabled: Boolean(nav?.querySelector('[aria-label="Previous page"]:not(:disabled)')),
+    nextEnabled: Boolean(nav?.querySelector('.blog-pagination-step.is-next:not(:disabled)')),
+    previousEnabled: Boolean(nav?.querySelector('.blog-pagination-step.is-prev:not(:disabled)')),
     retry: Boolean(retry),
     hero: document.querySelector(".hero-pill")?.textContent.trim() ?? null,
     requests: structuredClone(window.__categoryCheck)
@@ -116,7 +116,7 @@ try {
   }
   async function clickArrow(label) {
     await evaluate(client, `(() => {
-      const button = [...document.querySelectorAll('.category-pagination button')].find((item) =>
+      const button = [...document.querySelectorAll('.blog-pagination button')].find((item) =>
         item.getAttribute('aria-label') === ${JSON.stringify(label)} && !item.disabled);
       if (!button) throw new Error('Missing enabled pagination arrow: ' + ${JSON.stringify(label)});
       button.click();
@@ -131,43 +131,54 @@ try {
     })()`);
   }
 
+  const clearSession = async () => {
+    try {
+      await evaluate(client, "sessionStorage.clear()");
+    } catch {
+      /* 初始 about:blank 页面没有可访问的 sessionStorage。 */
+    }
+  };
   for (const failure of ["http", "html", "payload"]) {
+    await clearSession();
     await navigate(client, `${origin}/tools?categoryFailure=${failure}`);
-    const first = await until((state) => state.titles.length === 16 && state.requests.categories === 1 && state.retry, `Initial tools (${failure})`);
-    assert.equal(first.nextEnabled, true, "Unknown counts must retain Next");
-    assert.equal(first.previousEnabled, false);
-    await clickArrow("Next page");
-    await until((state) => state.titles[0] === "Category Check Tool 17", "Second page");
-    await clickArrow("Next page");
-    const last = await until((state) => state.titles.length === 3, "Last page");
-    assert.equal(last.nextEnabled, false, "Last unknown-count page must stop at hasMore=false");
-    assert.equal(last.previousEnabled, true, "Last page must retain Previous");
-    await clickArrow("Previous page");
-    const beforeRetry = await until((state) => state.titles[0] === "Category Check Tool 17", "Return to page two");
+    const first = await until((state) => state.titles.length === 12 && state.requests.categories === 1 && state.retry, `Initial tools (${failure})`);
+    assert.equal(first.nav, false, "Unknown category counts must not show pagination");
+    assert.ok(first.categories.every((name) => /^(All|全部)$/.test(name)), `Failed category request should only keep All filter: ${first.categories.join("/")}`);
     await retryCategories();
     const recovered = await until((state) => state.categories.includes("Check B") && !state.retry, "Category recovery");
-    assert.deepEqual(recovered.titles, beforeRetry.titles, "Retry must preserve the current tool page");
-    assert.deepEqual(recovered.requests.tools, beforeRetry.requests.tools, "Category retry must not refetch tools");
+    assert.deepEqual(recovered.titles, first.titles, "Retry must preserve the current tool page");
+    assert.deepEqual(recovered.requests.tools, first.requests.tools, "Category retry must not refetch tools");
     assert.deepEqual(recovered.pageNumbers, ["1", "2", "3"]);
-    assert.equal(recovered.page, "2");
+    assert.equal(recovered.page, "1");
     assert.equal(recovered.requests.categories, 2);
     assert.deepEqual(recovered.requests.writes, []);
-    results.push({ scenario: `${failure}: unknown counts, last page, retry recovery`, passed: true });
+    await clickArrow("Next page");
+    await until((state) => state.titles[0] === "Category Check Tool 13", "Second page after recovery");
+    await clickArrow("Previous page");
+    await until((state) => state.titles[0] === "Category Check Tool 01", "Return to first page");
+    results.push({ scenario: `${failure}: unknown counts, retry recovery and paging`, passed: true });
   }
 
+  await clearSession();
   await navigate(client, `${origin}/`);
-  const home = await until((state) => state.hero && state.requests.categories === 1 && state.requests.tools.length === 1 && state.retry, "Home failure");
+  const home = await until((state) => state.hero && state.requests.categories === 1 && state.retry && state.requests.tools.some((request) => request.limit !== 50) && state.requests.articles >= 1, "Home failure");
   assert.doesNotMatch(home.hero, /\b0\b/, "Unknown category count must not be presented as zero");
   assert.equal(home.retry, true, "Home must expose the same category retry");
+  const homeListCount = (state) => state.requests.tools.filter((request) => request.limit !== 50).length;
+  assert.equal(homeListCount(home), 1, "Home should load its tool list once");
   await retryCategories();
   const recoveredHome = await until((state) => /\b2\b/.test(state.hero) && !state.retry, "Home recovery");
-  assert.equal(recoveredHome.requests.tools.length, 1, "Home retry must not refetch tools");
-  assert.equal(recoveredHome.requests.articles, 1, "Home retry must not refetch articles");
+  assert.equal(homeListCount(recoveredHome), 1, "Home retry must not refetch tools");
+  assert.equal(recoveredHome.requests.articles, home.requests.articles, "Home retry must not refetch articles");
   assert.deepEqual(recoveredHome.requests.writes, []);
   results.push({ scenario: "home unknown count and retry recovery", passed: true });
   console.log(JSON.stringify({ passed: true, results }, null, 2));
 } finally {
   client?.close();
   await closeBrowser(browser);
-  await safeRemove(temporaryRoot, profile);
+  try {
+    await safeRemove(temporaryRoot, profile);
+  } catch {
+    /* 沙箱可能拦截批量删除，运行目录保留在 tmp。 */
+  }
 }

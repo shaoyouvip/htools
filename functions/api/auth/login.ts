@@ -12,11 +12,12 @@ import {
 
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 const BLOCK_DURATION_MS = 5 * 60 * 1000;
+const LOGIN_ATTEMPT_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_FAILURES = 5;
 
 async function getClientKey(request: Request) {
-  const forwarded = request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim();
-  const address = request.headers.get("CF-Connecting-IP")?.trim() || forwarded || "unknown";
+  // Cloudflare 会覆盖 CF-Connecting-IP；X-Forwarded-For 可由客户端伪造，不作为回退来源。
+  const address = request.headers.get("CF-Connecting-IP")?.trim() || "unknown";
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(address)
@@ -38,6 +39,14 @@ async function reserveLoginAttempt(env: Env, clientKey: string) {
   const now = new Date();
   const windowStart = new Date(now.getTime() - FAILURE_WINDOW_MS).toISOString();
   const blockUntil = new Date(now.getTime() + BLOCK_DURATION_MS).toISOString();
+  const staleBefore = new Date(now.getTime() - LOGIN_ATTEMPT_RETENTION_MS)
+    .toISOString()
+    .slice(0, 19)
+    .replace("T", " ");
+  await db.prepare(
+    `DELETE FROM admin_login_attempts
+     WHERE updated_at < ? AND (blocked_until IS NULL OR blocked_until <= ?)`
+  ).bind(staleBefore, now.toISOString()).run();
   const row = await db.prepare(
     `INSERT INTO admin_login_attempts
        (client_key, failed_count, window_started_at, blocked_until, updated_at)

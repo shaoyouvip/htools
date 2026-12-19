@@ -27,7 +27,11 @@ test("search and mobile navigation share overlay focus management", () => {
 test("search panel and drawer bind focus handlers to their active panels", () => {
   assert.match(homeHeaderSource, /ref=\{searchTriggerRef\}/);
   assert.match(homeHeaderSource, /ref=\{searchPanelRef\}/);
-  assert.match(homeHeaderSource, /onKeyDown=\{searchOverlayFocus\.handleKeyDown\}/);
+  assert.match(homeHeaderSource, /onKeyDown=\{handleSearchPanelKeyDown\}/);
+  assert.match(
+    homeHeaderSource,
+    /function handleSearchPanelKeyDown[\s\S]*?searchOverlayFocus\.handleKeyDown\(event\)/
+  );
   assert.match(homeHeaderSource, /ref=\{mobileMenuTriggerRef\}/);
   assert.match(homeHeaderSource, /ref=\{mobileDrawerRef\}/);
   assert.match(homeHeaderSource, /ref=\{mobileNavCloseRef\}/);

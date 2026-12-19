@@ -9,6 +9,13 @@ import {
   normalizeRssHubRouteUrl,
   resolveRssHubRouteUrl
 } from "../shared/rsshub";
+import { parseGitHubRepoPath } from "../shared/github-repo";
+import {
+  normalizeProxyBaseUrl,
+  normalizeProxyMode,
+  normalizeProxyScope,
+  proxifyHttpUrl
+} from "../shared/proxy-url";
 
 export type Env = {
   DB: D1Database;
@@ -93,6 +100,8 @@ type GitHubRepoResponse = {
   stargazers_count?: number;
   forks_count?: number;
   pushed_at?: string;
+  private?: boolean;
+  visibility?: string | null;
 };
 
 type GitHubMetadataCacheEntry = {
@@ -397,9 +406,7 @@ const ADMIN_CATEGORY_SETTINGS_KEY = "admin_category_settings";
 const SITE_ICON_DATA_URL_MAX_LENGTH = 1500 * 1024;
 const SITE_ICON_DATA_URL_PATTERN =
   /^data:image\/(?:png|jpe?g|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/]+=*$/i;
-const DEFAULT_ABOUT_CONTENT = `# 关于我
-
-大家好，我是**周润发**（网名），也是 [blog.zrf.me](https://blog.zrf.me/) 的博主。
+const DEFAULT_ABOUT_CONTENT = `大家好，我是**周润发**（网名），也是 [blog.zrf.me](https://blog.zrf.me/) 的博主。
 
 一直以来我就一个爱好：作为一枚小白，致力于折腾并 **收录各种开源、好用的互联网项目** 。分享实用资源嘛，好用就完事了！
 
@@ -1008,8 +1015,8 @@ export const PUBLIC_API_CACHE_KEYS = {
   siteSettingsBasic: "site-settings-basic-v2",
   siteSettingsFull: "site-settings-full-v2",
   toolSource: "tool-source-v1",
-  toolReleases: "tool-releases-v1",
-  toolRepo: "tool-repo-v1",
+  toolReleases: "tool-releases-v2",
+  toolRepo: "tool-repo-v2",
   appUpdate: "app-update-v1"
 } as const;
 const PUBLIC_API_CACHE_VERSION_KEY = "public_api_cache_version";
@@ -1195,6 +1202,22 @@ export class InvalidRequestError extends Error {
   }
 }
 
+export async function readJsonObject(request: Request) {
+  let payload: unknown;
+
+  try {
+    payload = await request.json();
+  } catch {
+    throw new InvalidRequestError("Request body must be valid JSON.");
+  }
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new InvalidRequestError("Request body must be a JSON object.");
+  }
+
+  return payload as Record<string, unknown>;
+}
+
 export class ConflictError extends Error {
   constructor(message: string) {
     super(message);
@@ -1206,6 +1229,23 @@ export class UpstreamServiceError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "UpstreamServiceError";
+  }
+}
+
+type GitHubMetadataErrorCode =
+  | "invalid_url"
+  | "not_found"
+  | "rate_limited"
+  | "timed_out"
+  | "failed";
+
+export class GitHubMetadataError extends UpstreamServiceError {
+  constructor(
+    readonly code: GitHubMetadataErrorCode,
+    message: string
+  ) {
+    super(message);
+    this.name = "GitHubMetadataError";
   }
 }
 
@@ -1248,7 +1288,8 @@ export function publicServerError(headers?: HeadersInit) {
 }
 
 const MAX_CURSOR_LENGTH = 1024;
-const MAX_PAGE_NUMBER = 10000;
+// 2001 页 × 50 条/页 → 最大 OFFSET 100000，与公开 offset 上限保持一致。
+const MAX_PAGE_NUMBER = 2001;
 
 export function readPageLimit(
   value: string | null,
@@ -1888,26 +1929,16 @@ export function validateToolPayload(payload: ToolPayload) {
       ).slice(0, 64)
     : "";
 
-  try {
-    new URL(url);
-  } catch {
+  if (!isSafeHttpUrl(url)) {
     throw new InvalidRequestError("url must be a valid URL.");
   }
 
-  if (image) {
-    try {
-      new URL(image);
-    } catch {
-      throw new InvalidRequestError("image must be a valid URL.");
-    }
+  if (image && !isSafeHttpUrl(image)) {
+    throw new InvalidRequestError("image must be a valid URL.");
   }
 
-  if (demoUrl) {
-    try {
-      new URL(demoUrl);
-    } catch {
-      throw new InvalidRequestError("demoUrl must be a valid URL.");
-    }
+  if (demoUrl && !isSafeHttpUrl(demoUrl)) {
+    throw new InvalidRequestError("demoUrl must be a valid URL.");
   }
 
   return {
@@ -2026,16 +2057,8 @@ export function validateArticlePayload(payload: ArticlePayload) {
     "publishedAt"
   );
 
-  if (coverImage) {
-    try {
-      const url = new URL(coverImage);
-
-      if (url.protocol !== "http:" && url.protocol !== "https:") {
-        throw new Error();
-      }
-    } catch {
-      throw new InvalidRequestError("coverImage must be a valid URL.");
-    }
+  if (coverImage && !isSafeHttpUrl(coverImage)) {
+    throw new InvalidRequestError("coverImage must be a valid URL.");
   }
 
   return {
@@ -2059,7 +2082,7 @@ export function validateContentSourcePayload(
   const rawUrl = readRequiredString(payload.url, "url");
   const url = normalizeRssHubRouteUrl(rawUrl) || normalizeHttpUrl(rawUrl);
 
-  if (!url) {
+  if (!url || !isSafeContentSourceUrl(url)) {
     throw new InvalidRequestError("url must be a valid URL.");
   }
 
@@ -2588,6 +2611,8 @@ function isBlockedFeedHostname(value: string) {
   if (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||
+    hostname === "home.arpa" ||
+    hostname.endsWith(".home.arpa") ||
     hostname.endsWith(".local") ||
     hostname.endsWith(".internal") ||
     hostname.endsWith(".lan")
@@ -2697,7 +2722,31 @@ function parseFeedIpv6Words(hostname: string) {
 }
 
 export const CONTENT_SOURCE_SYNC_EPOCH_KEY = "content_source_sync_epoch";
-const D1_MAX_BOUND_PARAMETERS = 100;
+export const D1_MAX_BOUND_PARAMETERS = 100;
+
+export function buildBatchedInsertStatements(
+  db: D1Database,
+  table: string,
+  columns: readonly string[],
+  rows: readonly (readonly unknown[])[]
+) {
+  const statements: D1PreparedStatement[] = [];
+  if (!rows.length || !columns.length) return statements;
+  const batchSize = Math.max(
+    1,
+    Math.floor(D1_MAX_BOUND_PARAMETERS / columns.length)
+  );
+  const rowPlaceholders = `(${columns.map(() => "?").join(", ")})`;
+  for (let index = 0; index < rows.length; index += batchSize) {
+    const chunk = rows.slice(index, index + batchSize);
+    statements.push(
+      db.prepare(
+        `INSERT INTO ${table} (${columns.join(", ")}) VALUES ${chunk.map(() => rowPlaceholders).join(", ")}`
+      ).bind(...chunk.flat())
+    );
+  }
+  return statements;
+}
 
 export async function syncContentSource(db: D1Database, sourceId: string) {
   const source = await db.prepare(
@@ -2961,8 +3010,10 @@ function parseFeedXml(xml: string, feedUrl: string): ParsedFeed {
     : matchXmlBlocks(xml, "item");
   const feedTitle = cleanDisplayText(readXmlTag(xml, ["title"]));
   const siteUrl =
-    resolveUrl(readAtomLink(xml) || readXmlTag(xml, ["link"]), feedUrl) ||
-    new URL(feedUrl).origin;
+    resolveUrl(
+      readAtomLink(xml) || cleanXmlValue(readXmlTag(xml, ["link"])),
+      feedUrl
+    ) || new URL(feedUrl).origin;
   const description = cleanDisplayText(
     readXmlTag(xml, ["subtitle", "description"])
   );
@@ -2979,16 +3030,21 @@ function parseFeedXml(xml: string, feedUrl: string): ParsedFeed {
 function parseFeedItem(block: string, feedUrl: string, isAtom: boolean): ParsedFeedItem {
   const rawTitle = cleanDisplayText(readXmlTag(block, ["title"]));
   const link = resolveUrl(
-    isAtom ? readAtomLink(block) : readXmlTag(block, ["link"]),
+    isAtom
+      ? readAtomLink(block)
+      : cleanXmlValue(readXmlTag(block, ["link"])),
     feedUrl
   );
-  const id = cleanDisplayText(readXmlTag(block, ["id", "guid"])) || link || rawTitle;
+  const id =
+    cleanDisplayText(readXmlTag(block, ["id", "guid"])) || link || rawTitle;
   const rawContent =
     readXmlTag(block, ["content:encoded", "content"]) ||
     readXmlTag(block, ["description", "summary"]);
-  const rawSummary = readXmlTag(block, ["summary", "description"]) || rawContent;
+  const rawSummary =
+    cleanDisplayText(readXmlTag(block, ["summary", "description"])) ||
+    cleanDisplayText(rawContent);
   const publishedAt = normalizeFeedDate(
-    readXmlTag(block, ["published", "pubDate", "dc:date", "updated"])
+    cleanXmlValue(readXmlTag(block, ["published", "pubDate", "dc:date", "updated"]))
   );
   const content = htmlToMarkdown(rawContent, link || feedUrl);
   const title = normalizeFeedItemTitle(rawTitle, content, rawSummary);
@@ -3032,7 +3088,7 @@ function readXmlTag(xml: string, tags: string[]) {
     const match = xml.match(pattern);
 
     if (match?.[1]) {
-      return cleanXmlValue(match[1]);
+      return cleanXmlMarkupValue(match[1]);
     }
   }
 
@@ -3129,8 +3185,8 @@ function cleanXmlValue(value: string) {
   );
 }
 
-function cleanDisplayText(value: string) {
-  return decodeXmlEntities(value)
+function cleanDisplayText(value: string, decode = true) {
+  return (decode ? decodeXmlEntities(value) : value)
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<a\b[^>]*(?:class=["'][^"']*\bheaderlink\b[^"']*["']|href=["']#[^"']*["'])[^>]*>\s*<\/a>/gi, "")
@@ -3152,9 +3208,9 @@ export function normalizeFeedItemTitle(
   content: string,
   summary = ""
 ) {
-  const cleanedTitle = truncateFeedTitle(cleanDisplayText(title));
+  const cleanedTitle = truncateFeedTitle(cleanDisplayText(title, false));
   const contentText = markdownToDisplayText(content);
-  const cleanedSummary = cleanDisplayText(summary);
+  const cleanedSummary = cleanDisplayText(summary, false);
 
   if (shouldDeriveFeedTitle(cleanedTitle, contentText, cleanedSummary)) {
     const derivedTitle =
@@ -3175,7 +3231,7 @@ export function normalizeFeedItemSummary(
 ) {
   const contentText = markdownToDisplayText(content);
   const cleanedSummary = stripFeedHashTagText(
-    stripLeadingRepeatedText(cleanDisplayText(summary), title)
+    stripLeadingRepeatedText(cleanDisplayText(summary, false), title)
   );
   const fallbackSummary = stripFeedHashTagText(
     stripLeadingRepeatedText(contentText, title)
@@ -3255,7 +3311,7 @@ function deriveFeedTitleFromText(value: string) {
 }
 
 function cleanFeedTitleCandidate(value: string) {
-  const cleaned = cleanDisplayText(value)
+  const cleaned = cleanDisplayText(value, false)
     .replace(/^[-*]\s+/, "")
     .replace(/^#+\s+/, "")
     .replace(/^\*+|\*+$/g, "")
@@ -3269,7 +3325,7 @@ function cleanFeedTitleCandidate(value: string) {
 }
 
 function truncateFeedTitle(value: string, maxLength = 140) {
-  const cleaned = cleanDisplayText(value);
+  const cleaned = cleanDisplayText(value, false);
 
   if (cleaned.length <= maxLength) {
     return cleaned;
@@ -3279,8 +3335,8 @@ function truncateFeedTitle(value: string, maxLength = 140) {
 }
 
 function stripLeadingRepeatedText(value: string, title: string) {
-  const cleaned = cleanDisplayText(value);
-  const cleanedTitle = cleanDisplayText(title);
+  const cleaned = cleanDisplayText(value, false);
+  const cleanedTitle = cleanDisplayText(title, false);
 
   if (!cleaned || !cleanedTitle) {
     return cleaned;
@@ -3310,7 +3366,8 @@ function markdownToDisplayText(value: string) {
       .replace(/^>\s?/gm, "")
       .replace(/^[-*]\s+/gm, "")
       .replace(/^#{1,6}\s+/gm, "")
-      .replace(/[*_~]+/g, " ")
+      .replace(/[*_~]+/g, " "),
+    false
   );
 }
 
@@ -3330,13 +3387,13 @@ function isMarkdownImageLine(value: string) {
 }
 
 function normalizeComparableText(value: string) {
-  return cleanDisplayText(value)
+  return cleanDisplayText(value, false)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-function convertHtmlCodeBlocks(value: string) {
-  return convertHtmlPreCodeBlocks(convertHtmlCodeFigures(value));
+function convertHtmlCodeBlocks(value: string, protect: (block: string) => string) {
+  return convertHtmlPreCodeBlocks(convertHtmlCodeFigures(value, protect), protect);
 }
 
 function convertHtmlLists(value: string) {
@@ -3428,7 +3485,7 @@ function createMarkdownImage(imageTag: string, baseUrl: string) {
 }
 
 function cleanMarkdownImageAlt(value: string) {
-  const cleaned = cleanDisplayText(value)
+  const cleaned = cleanDisplayText(value, false)
     .replace(/[[\]\n\r]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -3436,7 +3493,11 @@ function cleanMarkdownImageAlt(value: string) {
   return cleaned.length > 80 ? "" : cleaned;
 }
 
-function convertHtmlTables(value: string, baseUrl: string) {
+function convertHtmlTables(
+  value: string,
+  baseUrl: string,
+  protect: (block: string) => string
+) {
   return value.replace(
     /<table\b[^>]*>([\s\S]*?)<\/table>/gi,
     (_, tableHtml: string) => {
@@ -3466,7 +3527,7 @@ function convertHtmlTables(value: string, baseUrl: string) {
         ...body.map(createMarkdownTableRow)
       ];
 
-      return `\n\n${tableLines.join("\n")}\n\n`;
+      return protect(`\n\n${tableLines.join("\n")}\n\n`);
     }
   );
 }
@@ -3482,7 +3543,7 @@ function cleanMarkdownTableCell(value: string, baseUrl: string) {
       .replace(
         /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
         (_, href: string, label: string) => {
-          const text = cleanDisplayText(label);
+          const text = cleanDisplayText(label, false);
           const link = resolveMarkdownLink(href, baseUrl);
 
           if (!text) {
@@ -3507,7 +3568,7 @@ function cleanMarkdownTableCell(value: string, baseUrl: string) {
     .trim();
 }
 
-function convertHtmlCodeFigures(value: string) {
+function convertHtmlCodeFigures(value: string, protect: (block: string) => string) {
   return value.replace(
     /<figure\b([^>]*)>([\s\S]*?)<\/figure>/gi,
     (match, attrs: string, inner: string) => {
@@ -3532,23 +3593,25 @@ function convertHtmlCodeFigures(value: string) {
         return "";
       }
 
-      return createMarkdownCodeBlock(code, getHighlightLanguage(className));
+      return protect(createMarkdownCodeBlock(code, getHighlightLanguage(className)));
     }
   );
 }
 
-function convertHtmlPreCodeBlocks(value: string) {
+function convertHtmlPreCodeBlocks(value: string, protect: (block: string) => string) {
   return value
     .replace(
       /<pre\b[^>]*>\s*<code\b([^>]*)>([\s\S]*?)<\/code>\s*<\/pre>/gi,
       (_, attrs: string, codeHtml: string) =>
-        createMarkdownCodeBlock(
-          htmlCodeToText(codeHtml),
-          getHighlightLanguage(readXmlAttribute(attrs, "class"))
+        protect(
+          createMarkdownCodeBlock(
+            htmlCodeToText(codeHtml),
+            getHighlightLanguage(readXmlAttribute(attrs, "class"))
+          )
         )
     )
     .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, codeHtml: string) =>
-      createMarkdownCodeBlock(htmlCodeToText(codeHtml), "")
+      protect(createMarkdownCodeBlock(htmlCodeToText(codeHtml), ""))
     );
 }
 
@@ -3588,18 +3651,41 @@ function createMarkdownCodeBlock(code: string, language: string) {
   return `\n\n${fence}${normalizedLanguage}\n${cleanedCode}\n${fence}\n\n`;
 }
 
-export function htmlToMarkdown(value: string, baseUrl: string) {
-  const codeBlocks: string[] = [];
-  const codeProtected = convertHtmlCodeBlocks(cleanXmlMarkupValue(value)).replace(
-    /(`{3,})[^\n]*\n[\s\S]*?\n\1/g,
-    (block) => {
-      const index = codeBlocks.push(block) - 1;
-      return `@@HTOOLS_HTML_CODE_BLOCK_${index}@@`;
+function chooseHtmlBlockPlaceholderPrefix(value: string) {
+  const probes = new Set<string>([value]);
+  const queue = [value];
+
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index];
+    for (const candidate of [
+      current.replace(/<[^>]*>/g, ""),
+      decodeXmlEntities(current)
+    ]) {
+      if (probes.has(candidate)) continue;
+      probes.add(candidate);
+      queue.push(candidate);
     }
+  }
+
+  let prefix = "@@HTOOLS_HTML_BLOCK_";
+  while (Array.from(probes).some((probe) => probe.includes(prefix))) prefix += "_";
+  return prefix;
+}
+
+export function htmlToMarkdown(value: string, baseUrl: string) {
+  const placeholderPrefix = chooseHtmlBlockPlaceholderPrefix(value);
+  const protectedBlocks: string[] = [];
+  const protectBlock = (block: string) => {
+    const index = protectedBlocks.push(block) - 1;
+    return `${placeholderPrefix}${index}@@`;
+  };
+  const tableProtected = convertHtmlTables(
+    cleanXmlMarkupValue(value),
+    baseUrl,
+    protectBlock
   );
-  const converted = convertHtmlLists(
-    convertHtmlImages(convertHtmlTables(codeProtected, baseUrl), baseUrl)
-  );
+  const codeProtected = convertHtmlCodeBlocks(tableProtected, protectBlock);
+  const converted = convertHtmlLists(convertHtmlImages(codeProtected, baseUrl));
   const cleaned = converted
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
@@ -3618,7 +3704,7 @@ export function htmlToMarkdown(value: string, baseUrl: string) {
     .replace(
       /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
       (_, href: string, label: string) => {
-        const text = cleanDisplayText(label);
+        const text = cleanDisplayText(label, false);
         const link = resolveMarkdownLink(href, baseUrl);
 
         if (!text) {
@@ -3641,13 +3727,18 @@ export function htmlToMarkdown(value: string, baseUrl: string) {
     .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
     .replace(/<[^>]+>/g, "")
     .replace(/\n{3,}/g, "\n\n")
-    .replace(/@@HTOOLS_HTML_CODE_BLOCK_(\d+)@@/g, (_, index: string) =>
-      codeBlocks[Number(index)] ?? ""
-    )
     .trim();
 
+  let decoded = decodeXmlEntities(cleaned);
+  for (let pass = 0; pass < 8 && decoded.includes(placeholderPrefix); pass += 1) {
+    decoded = decoded.replace(
+      new RegExp(`${placeholderPrefix}(\\d+)@@`, "g"),
+      (_, index: string) => protectedBlocks[Number(index)] ?? ""
+    );
+  }
+
   return truncateMarkdown(
-    normalizeMarkdownSpacing(decodeXmlEntities(cleaned)).trim(),
+    normalizeMarkdownSpacing(decoded).trim(),
     60000
   );
 }
@@ -3776,7 +3867,7 @@ function normalizeContentTags(tags: string[]) {
 }
 
 function extractFeedHashTags(value: string) {
-  const normalized = decodeXmlEntities(value)
+  const normalized = value
     .replace(/`{3,}[\s\S]*?`{3,}/g, " ")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
@@ -3805,7 +3896,7 @@ function stripFeedHashTagText(value: string) {
 }
 
 function cleanContentTag(value: string) {
-  const cleaned = cleanDisplayText(value)
+  const cleaned = cleanDisplayText(value, false)
     .replace(/^#/, "")
     .replace(/\uFFFD/g, "")
     .trim();
@@ -3818,17 +3909,37 @@ function cleanContentTag(value: string) {
 }
 
 function decodeXmlEntities(value: string) {
-  return value
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) =>
-      String.fromCharCode(parseInt(code, 16))
-    );
+  return value.replace(
+    /&(nbsp|lt|gt|quot|amp|#\d+|#[xX][0-9a-fA-F]+);/g,
+    (_, entity: string) => {
+      if (entity === "nbsp") return " ";
+      if (entity === "lt") return "<";
+      if (entity === "gt") return ">";
+      if (entity === "quot") return '"';
+      if (entity === "amp") return "&";
+
+      if (entity[1] === "x" || entity[1] === "X") {
+        return decodeXmlCodePoint(entity.slice(2), 16);
+      }
+
+      return decodeXmlCodePoint(entity.slice(1), 10);
+    }
+  );
+}
+
+function decodeXmlCodePoint(code: string, radix: 10 | 16) {
+  const point = Number.parseInt(code, radix);
+
+  if (
+    !Number.isFinite(point) ||
+    point <= 0 ||
+    point > 0x10ffff ||
+    (point >= 0xd800 && point <= 0xdfff)
+  ) {
+    return "";
+  }
+
+  return String.fromCodePoint(point);
 }
 
 function normalizeFeedDate(value: string) {
@@ -3846,7 +3957,10 @@ function resolveUrl(value: string, baseUrl: string) {
   }
 
   try {
-    return new URL(value, baseUrl).toString();
+    const url = new URL(value, baseUrl);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.toString()
+      : "";
   } catch {
     return "";
   }
@@ -4403,35 +4517,7 @@ export function proxifyUrl(
   settings: ProxySettings,
   options: { resourceType?: "link" | "image" } = {}
 ) {
-  const targetUrl = normalizeHttpUrl(value);
-
-  if (!targetUrl || !settings.enabled || !settings.baseUrl) {
-    return targetUrl;
-  }
-
-  const scope = normalizeProxyScope(settings.scope);
-  const resourceType = options.resourceType ?? "link";
-
-  if (scope === "images" && resourceType !== "image") {
-    return targetUrl;
-  }
-
-  const baseUrl = normalizeProxyBaseUrl(settings.baseUrl);
-  const mode = normalizeProxyMode(settings.mode);
-
-  if (!baseUrl) {
-    return targetUrl;
-  }
-
-  if (mode === "edgeone-proxy") {
-    return createProxyQueryUrl(baseUrl, "proxy", targetUrl);
-  }
-
-  if (mode === "edgeone-advanced") {
-    return createProxyQueryUrl(baseUrl, "advanced-proxy", targetUrl);
-  }
-
-  return `${baseUrl}${targetUrl}`;
+  return proxifyHttpUrl(normalizeHttpUrl(value), settings, options);
 }
 
 function normalizeSiteSettings(value: {
@@ -4827,14 +4913,19 @@ export async function loadGitHubToolMetadata(
     token?: string;
     forceRefresh?: boolean;
     cacheBaseUrl?: string;
+    requirePublic?: boolean;
   } = {}
 ): Promise<GitHubToolMetadata> {
   const repoPath = getGitHubRepoPath(url);
 
   if (!repoPath) {
-    throw new Error("URL must be a GitHub repository.");
+    throw new GitHubMetadataError(
+      "invalid_url",
+      "URL must be a GitHub repository."
+    );
   }
 
+  const requirePublic = options.requirePublic === true;
   const [owner, repo] = repoPath.split("/");
   const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner.toLowerCase())}/${encodeURIComponent(repo.toLowerCase())}`;
   const cacheUrl = new URL(options.cacheBaseUrl || apiUrl);
@@ -4842,7 +4933,9 @@ export async function loadGitHubToolMetadata(
   cacheUrl.search = "";
   cacheUrl.hash = "";
   const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
-  const cachedEntry = await readGitHubMetadataCache(cacheKey);
+  const cachedEntry = requirePublic
+    ? null
+    : await readGitHubMetadataCache(cacheKey);
 
   if (
     cachedEntry &&
@@ -4871,16 +4964,17 @@ export async function loadGitHubToolMetadata(
   try {
     response = await fetch(apiUrl, {
       headers,
+      redirect: "manual",
       signal: AbortSignal.timeout(GITHUB_METADATA_REQUEST_TIMEOUT_MS)
     });
   } catch (error) {
     if (isAbortError(error)) {
-      throw new UpstreamServiceError(GITHUB_METADATA_TIMEOUT_ERROR);
+      throw new GitHubMetadataError("timed_out", GITHUB_METADATA_TIMEOUT_ERROR);
     }
-    throw new UpstreamServiceError("GitHub API request failed.");
+    throw new GitHubMetadataError("failed", "GitHub API request failed.");
   }
 
-  if (response.status === 304 && cachedEntry) {
+  if (!requirePublic && response.status === 304 && cachedEntry) {
     const refreshedEntry = {
       ...cachedEntry,
       etag: response.headers.get("etag") || cachedEntry.etag,
@@ -4891,27 +4985,80 @@ export async function loadGitHubToolMetadata(
   }
 
   if (response.status === 404) {
-    throw new Error("GitHub repository not found.");
+    throw new GitHubMetadataError("not_found", "GitHub repository not found.");
+  }
+
+  if (
+    response.status === 301 ||
+    response.status === 302 ||
+    response.status === 303 ||
+    response.status === 307 ||
+    response.status === 308
+  ) {
+    throw new GitHubMetadataError("not_found", "GitHub repository not found.");
   }
 
   if (!response.ok) {
-    const remaining = response.headers.get("x-ratelimit-remaining");
-    throw new Error(
-      remaining === "0"
-        ? "GitHub API rate limit reached. Try again later."
-        : `GitHub API request failed with status ${response.status}.`
+    if (await isGitHubRateLimitResponse(response)) {
+      throw new GitHubMetadataError(
+        "rate_limited",
+        "GitHub API rate limit reached. Try again later."
+      );
+    }
+    if (response.status === 401) {
+      throw new GitHubMetadataError(
+        "failed",
+        `GitHub API request failed with status ${response.status}.`
+      );
+    }
+    if (
+      response.status === 403 ||
+      response.status === 410 ||
+      response.status === 451
+    ) {
+      throw requirePublic
+        ? new GitHubMetadataError("not_found", "GitHub repository not found.")
+        : new GitHubMetadataError(
+            "failed",
+            `GitHub API request failed with status ${response.status}.`
+          );
+    }
+    throw new GitHubMetadataError(
+      "failed",
+      `GitHub API request failed with status ${response.status}.`
     );
   }
 
-  let repoData: GitHubRepoResponse;
+  let rawRepoData: unknown;
   try {
-    repoData = (await response.json()) as GitHubRepoResponse;
+    rawRepoData = await response.json();
   } catch (error) {
     if (isAbortError(error)) {
-      throw new UpstreamServiceError(GITHUB_METADATA_TIMEOUT_ERROR);
+      throw new GitHubMetadataError("timed_out", GITHUB_METADATA_TIMEOUT_ERROR);
     }
-    throw new UpstreamServiceError("GitHub API response was invalid.");
+    throw new GitHubMetadataError("failed", "GitHub API response was invalid.");
   }
+  if (
+    !rawRepoData ||
+    typeof rawRepoData !== "object" ||
+    Array.isArray(rawRepoData)
+  ) {
+    throw new GitHubMetadataError("failed", "GitHub API response was invalid.");
+  }
+  const repoData = rawRepoData as GitHubRepoResponse;
+
+  if (requirePublic) {
+    const fullName = readOptionalString(repoData.full_name);
+    if (
+      repoData.private !== false ||
+      String(repoData.visibility ?? "").toLowerCase() !== "public" ||
+      !fullName ||
+      fullName.toLowerCase() !== repoPath.toLowerCase()
+    ) {
+      throw new GitHubMetadataError("not_found", "GitHub repository not found.");
+    }
+  }
+
   const fullName = readOptionalString(repoData.full_name) || repoPath;
   const repoName = readOptionalString(repoData.name) || repo;
   const repoOwner = readOptionalString(repoData.owner?.login) || owner;
@@ -4943,13 +5090,36 @@ export async function loadGitHubToolMetadata(
     pushedAt: readOptionalString(repoData.pushed_at)
   };
 
-  await writeGitHubMetadataCache(cacheKey, {
-    metadata,
-    etag: response.headers.get("etag") ?? "",
-    cachedAt: Date.now()
-  });
+  if (!requirePublic) {
+    await writeGitHubMetadataCache(cacheKey, {
+      metadata,
+      etag: response.headers.get("etag") ?? "",
+      cachedAt: Date.now()
+    });
+  }
 
   return metadata;
+}
+
+async function isGitHubRateLimitResponse(response: Response) {
+  if (response.status === 429) {
+    return true;
+  }
+  if (response.status !== 403) {
+    return false;
+  }
+  if (
+    response.headers.get("x-ratelimit-remaining") === "0" ||
+    response.headers.get("retry-after") !== null
+  ) {
+    return true;
+  }
+  try {
+    const text = await response.text();
+    return /secondary rate limit|api rate limit exceeded/i.test(text);
+  } catch {
+    return false;
+  }
 }
 
 export async function loadGitHubAiContext(
@@ -5014,6 +5184,7 @@ async function loadGitHubReadme(
   try {
     response = await fetch(apiUrl, {
       headers,
+      redirect: "manual",
       signal: AbortSignal.timeout(GITHUB_METADATA_REQUEST_TIMEOUT_MS)
     });
   } catch (error) {
@@ -5185,32 +5356,7 @@ function getDefaultCloudflareCache() {
 
 export function getGitHubRepoPath(url: string) {
   const normalized = normalizeGitHubUrlInput(url);
-
-  if (!normalized) {
-    return "";
-  }
-
-  try {
-    const parsed = new URL(normalized);
-    const host = parsed.hostname.toLowerCase();
-
-    if (host !== "github.com" && host !== "www.github.com") {
-      return "";
-    }
-
-    const [owner, repo] = parsed.pathname
-      .split("/")
-      .filter(Boolean)
-      .slice(0, 2);
-
-    if (!owner || !repo) {
-      return "";
-    }
-
-    return `${owner}/${repo.replace(/\.git$/i, "")}`;
-  } catch {
-    return "";
-  }
+  return normalized ? parseGitHubRepoPath(normalized) : "";
 }
 
 function normalizeGitHubUrlInput(value: string) {
@@ -5266,30 +5412,6 @@ function normalizeGitHubTopics(value: unknown) {
   ).slice(0, 12);
 }
 
-function normalizeProxyBaseUrl(value: string) {
-  const trimmed = value.trim();
-
-  if (!trimmed) {
-    return "";
-  }
-
-  const withProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-
-  try {
-    const url = new URL(withProtocol);
-
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return "";
-    }
-
-    return `${url.origin}${url.pathname.replace(/\/?$/, "/")}`;
-  } catch {
-    return "";
-  }
-}
-
 export function normalizeUmamiScriptUrl(value: unknown) {
   const trimmed = typeof value === "string" ? value.trim() : "";
 
@@ -5314,27 +5436,21 @@ export function normalizeUmamiWebsiteId(value: unknown) {
   return typeof value === "string" ? value.trim().slice(0, 200) : "";
 }
 
-function normalizeProxyMode(value: unknown): ProxySettings["mode"] {
-  return value === "edgeone-proxy" ||
-    value === "edgeone-advanced" ||
-    value === "prefix"
-    ? value
-    : "prefix";
+export function isSafeHttpUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
 }
 
-function normalizeProxyScope(value: unknown): ProxySettings["scope"] {
-  return value === "images" || value === "all" ? value : "all";
-}
-
-function createProxyQueryUrl(baseUrl: string, route: string, targetUrl: string) {
-  const url = new URL(baseUrl);
-  const basePath = url.pathname.replace(/\/?$/, "/");
-  url.pathname = `${basePath}${route}`.replace(/\/{2,}/g, "/");
-  url.search = "";
-  url.searchParams.set("url", targetUrl);
-  url.hash = "";
-
-  return url.toString();
+export function isSafeContentSourceUrl(value: string) {
+  return isSafeHttpUrl(value) || Boolean(normalizeRssHubRouteUrl(value));
 }
 
 function normalizeHttpUrl(value: string) {

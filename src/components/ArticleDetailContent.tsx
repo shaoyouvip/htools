@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { getArticleDisplayTitle, getArticleText, stripLeadingArticleDuplicates } from "../article-helpers";
 import { formatAdminDate } from "../admin-helpers";
 import { proxifyUrl } from "../proxy";
@@ -10,10 +10,30 @@ import MarkdownBodySkeleton from "./MarkdownBodySkeleton";
 
 export { default as ArticleBodySkeleton } from "./MarkdownBodySkeleton";
 
-const MarkdownContent = lazy(() => import("./MarkdownContent"));
-const ArticleSummary = lazy(() => import("./MarkdownContent").then((module) => ({
-  default: module.ArticleSummary
-})));
+type MarkdownContentModule = typeof import("./MarkdownContent");
+let markdownContentModule: MarkdownContentModule | null = null;
+let markdownContentPromise: Promise<MarkdownContentModule> | null = null;
+
+function loadMarkdownContent() {
+  if (!markdownContentPromise) {
+    markdownContentPromise = import("./MarkdownContent").then((module) => {
+      markdownContentModule = module;
+      return module;
+    });
+  }
+  return markdownContentPromise;
+}
+
+export function preloadArticleMarkdownContent() {
+  return loadMarkdownContent();
+}
+
+const LazyMarkdownContent = lazy(() => loadMarkdownContent());
+const LazyArticleSummary = lazy(() =>
+  loadMarkdownContent().then((module) => ({
+    default: module.ArticleSummary
+  }))
+);
 
 type ArticleBackLink = {
   href: string;
@@ -24,11 +44,13 @@ export default function ArticleDetailContent({
   article,
   backLink,
   locale,
+  markdownModule,
   proxySettings
 }: {
   article: Article;
   backLink?: ArticleBackLink;
   locale: Locale;
+  markdownModule?: MarkdownContentModule;
   proxySettings: ProxySettings;
 }) {
   const articleText = getArticleText(locale);
@@ -39,6 +61,9 @@ export default function ArticleDetailContent({
     displayTitle || article.title,
     article.coverImage
   );
+  const activeMarkdownModule = markdownModule ?? markdownContentModule;
+  const MarkdownBody = activeMarkdownModule?.default ?? LazyMarkdownContent;
+  const SummaryBody = activeMarkdownModule?.ArticleSummary ?? LazyArticleSummary;
   const meta = article.category || displayDate ? (
     <div className="article-detail-meta">
       {article.category ? <span>{article.category}</span> : null}
@@ -65,7 +90,7 @@ export default function ArticleDetailContent({
       <header className="article-detail-head">
         <h1>{displayTitle}</h1>
         <Suspense fallback={null}>
-          <ArticleSummary content={bodyContent} summary={article.summary} />
+          <SummaryBody content={bodyContent} summary={article.summary} />
         </Suspense>
         <CompactTagRow fallbackCategory={article.category} tags={article.tags} />
       </header>
@@ -73,7 +98,7 @@ export default function ArticleDetailContent({
       <ArticleDetailCover proxySettings={proxySettings} src={article.coverImage} />
 
       <Suspense fallback={<MarkdownBodySkeleton />}>
-        <MarkdownContent
+        <MarkdownBody
           content={bodyContent}
           locale={locale}
           proxySettings={proxySettings}
@@ -109,42 +134,22 @@ function ArticleDetailCover({
   src: string;
 }) {
   const proxiedSrc = proxifyUrl(src, proxySettings, { resourceType: "image" });
-  const imageRef = useRef<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-    setLoaded(false);
-  }, [proxiedSrc]);
-
-  useEffect(() => {
-    const image = imageRef.current;
-
-    if (image?.complete && image.naturalWidth > 0) {
-      setLoaded(true);
-    }
-  }, [proxiedSrc]);
 
   if (!proxiedSrc || failed) {
     return null;
   }
 
   return (
-    <figure
-      className={`article-detail-cover-frame ${loaded ? "is-loaded" : ""}`}
-      aria-hidden="true"
-    >
+    <figure className="article-detail-cover-frame" aria-hidden="true">
       <img
         alt=""
         className="article-detail-cover"
         decoding="async"
         fetchPriority="high"
         loading="eager"
-        ref={imageRef}
         src={proxiedSrc}
         onError={() => setFailed(true)}
-        onLoad={() => setLoaded(true)}
       />
     </figure>
   );

@@ -307,7 +307,7 @@ async function readArtifactStatus(path) {
   }
 }
 
-async function pruneArtifacts({ removeAll = false, currentRun = "" } = {}) {
+export async function pruneArtifacts({ removeAll = false, currentRun = "" } = {}) {
   const entries = await readdir(artifactRoot, { withFileTypes: true }).catch(() => []);
   const runs = [];
 

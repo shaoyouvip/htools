@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { CategoryIcon as CategoryIconValue } from "../category-icon-settings";
 import { CategoryIcon } from "./CategoryIcon";
@@ -90,6 +91,128 @@ function getPaginationItems(totalPages: number, currentPage: number): Pagination
     items.push(page);
     return items;
   }, []);
+}
+
+type BlogPaginationItem = number | "ellipsis-start" | "ellipsis-end";
+
+function getBlogPaginationItems(
+  totalPages: number,
+  currentPage: number,
+  radius: number
+): BlogPaginationItem[] {
+  const lastPage = Math.max(1, totalPages);
+  const windowStart = Math.max(1, currentPage - radius);
+  const windowEnd = Math.min(lastPage, currentPage + radius);
+  const items: BlogPaginationItem[] = [];
+
+  if (windowStart > 1) {
+    items.push(1);
+    if (windowStart > 2) items.push("ellipsis-start");
+  }
+
+  for (let page = windowStart; page <= windowEnd; page += 1) items.push(page);
+
+  if (windowEnd < lastPage) {
+    if (windowEnd < lastPage - 1) items.push("ellipsis-end");
+    items.push(lastPage);
+  }
+
+  return items;
+}
+
+const COMPACT_PAGINATION_QUERY = "(max-width: 640px)";
+
+function subscribeCompactPagination(onStoreChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const media = window.matchMedia(COMPACT_PAGINATION_QUERY);
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function getCompactPaginationSnapshot() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(COMPACT_PAGINATION_QUERY).matches
+  );
+}
+
+function useCompactPagination() {
+  return useSyncExternalStore(
+    subscribeCompactPagination,
+    getCompactPaginationSnapshot,
+    () => false
+  );
+}
+
+export function BlogPagination({
+  currentPage,
+  hasNextPage,
+  isLoading,
+  onPageChange,
+  t,
+  totalPages
+}: {
+  currentPage: number;
+  hasNextPage: boolean;
+  isLoading: boolean;
+  onPageChange: (page: number) => void;
+  t: Messages;
+  totalPages: number;
+}) {
+  const compact = useCompactPagination();
+  const lastPage = Math.max(1, totalPages);
+  const items = getBlogPaginationItems(lastPage, currentPage, compact ? 1 : 2);
+
+  return (
+    <nav className="blog-pagination" aria-label={t.pagination.label}>
+      {currentPage > 1 ? (
+        <button
+          aria-label={t.pagination.previous}
+          className="blog-pagination-step is-prev"
+          disabled={isLoading}
+          type="button"
+          onClick={() => onPageChange(currentPage - 1)}
+        >
+          <ChevronLeft aria-hidden="true" size={16} />
+          <span className="blog-pagination-step-label">{t.pagination.previous}</span>
+        </button>
+      ) : null}
+      {items.map((page) =>
+        typeof page === "number" ? (
+          <button
+            aria-current={page === currentPage ? "page" : undefined}
+            aria-label={t.pagination.page(page)}
+            className={`blog-pagination-page${page === currentPage ? " is-active" : ""}`}
+            disabled={isLoading}
+            key={page}
+            type="button"
+            onClick={() => onPageChange(page)}
+          >
+            {page}
+          </button>
+        ) : (
+          <span aria-hidden="true" className="blog-pagination-ellipsis" key={page}>
+            ...
+          </span>
+        )
+      )}
+      {currentPage < lastPage && hasNextPage ? (
+        <button
+          aria-label={t.pagination.next}
+          className="blog-pagination-step is-next"
+          disabled={isLoading}
+          type="button"
+          onClick={() => onPageChange(currentPage + 1)}
+        >
+          <span className="blog-pagination-step-label">{t.pagination.next}</span>
+          <ChevronRight aria-hidden="true" size={16} />
+        </button>
+      ) : null}
+    </nav>
+  );
 }
 
 export function DirectoryPagination({

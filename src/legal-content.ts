@@ -310,7 +310,6 @@ export function getDefaultLegalMarkdown(
   }>;
 
   return [
-    `# ${content.title}`,
     content.intro,
     ...sections.flatMap((section) => [
       `## ${section.title}`,

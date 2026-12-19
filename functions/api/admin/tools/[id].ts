@@ -5,6 +5,7 @@ import {
   jsonDeleted,
   jsonError,
   parseOptionalToolCreatedAt,
+  readJsonObject,
   requireAdmin,
   toolFromRow,
   validateToolPayload,
@@ -24,7 +25,7 @@ export const onRequestPut: PagesFunction<Env> = async ({
   try {
     const id = String(params.id ?? "");
     const db = await getDatabase(env);
-    const rawBody = (await request.json()) as object;
+    const rawBody = await readJsonObject(request);
     const payload = validateToolPayload(rawBody);
     const customCreatedAt = parseOptionalToolCreatedAt(rawBody);
     const now = new Date().toISOString();
@@ -79,12 +80,16 @@ export const onRequestDelete: PagesFunction<Env> = async ({
   const unauthorized = await requireAdmin(request, env);
   if (unauthorized) return unauthorized;
 
-  const id = String(params.id ?? "");
-  const db = await getDatabase(env);
-  const result = await db.prepare("DELETE FROM tools WHERE id = ?").bind(id).run();
-  if (!result.meta.changes) {
-    return jsonError("Tool not found.", "NOT_FOUND", { status: 404 });
+  try {
+    const id = String(params.id ?? "");
+    const db = await getDatabase(env);
+    const result = await db.prepare("DELETE FROM tools WHERE id = ?").bind(id).run();
+    if (!result.meta.changes) {
+      return jsonError("Tool not found.", "NOT_FOUND", { status: 404 });
+    }
+    await invalidatePublicApiCache(env);
+    return jsonDeleted("tool", id);
+  } catch (error) {
+    return writeErrorResponse(error, "Unable to delete tool.");
   }
-  await invalidatePublicApiCache(env);
-  return jsonDeleted("tool", id);
 };

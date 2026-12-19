@@ -183,6 +183,155 @@ export const en: Messages = {
     latestArticles: "Latest Articles",
     moreTools: "More Tools",
     moreArticles: "More Articles",
+    heroStatsTools: "Curated tools",
+    heroStatsCategories: "Tool categories",
+    heroStatsUpdated: "Always fresh",
+    heroStatsLanguages: "Interface languages",
+    previewLabel: "Tool directory preview",
+    previewSearchPlaceholder: "Search tools, categories or articles",
+    previewSearchSuggestTitle: "Browse by category",
+    previewSearchHintSelect: "Select",
+    previewSearchHintOpen: "Open",
+    previewSearchHintClose: "Close",
+    previewSidebarTitle: "Categories",
+    previewAllTools: "All tools",
+    categoriesMarqueeLabel: "Tool categories",
+    marqueeTitle: "Browse by category, find your next tool",
+    marqueeCardMeta: "Browse",
+    audienceTitle: "Built for people who discover tools",
+    audienceDescription:
+      "Whether you are hunting for tools, looking for ideas, or want your project to be seen, there is a way in.",
+    audienceCards: [
+      {
+        title: "Indie developers",
+        description:
+          "Find infrastructure, productivity tools and open-source projects you can adopt today, without the guesswork."
+      },
+      {
+        title: "Content creators",
+        description:
+          "Read practical articles and resource roundups that put tools to work in real workflows."
+      },
+      {
+        title: "Open-source authors",
+        description:
+          "Submit your project so people already looking for something like it can find you."
+      }
+    ],
+    featuresTitle: "One site for discovery, reading and sharing",
+    featuresDescription:
+      "Scattered tool information, organized into a directory you can keep browsing.",
+    features: [
+      {
+        tag: "directory",
+        title: "Curated tool library",
+        description:
+          "Hand-picked open-source and practical internet projects, updated by category with a clear summary and direct link for every tool."
+      },
+      {
+        tag: "browse",
+        title: "Clear categories and icons",
+        description:
+          "Narrow things down by category, each with a recognizable icon and tool count, so you can spot the right direction at a glance."
+      },
+      {
+        tag: "read",
+        title: "Articles and roundups",
+        description:
+          "From getting-started guides to selection notes, articles explain how tools fit into real workflows, with categories and tags for reading by topic."
+      },
+      {
+        tag: "search",
+        title: "Quick search",
+        description:
+          "Press Ctrl K anytime to search tools, categories and articles. Pick a match with the arrow keys and hit Enter to open its details."
+      },
+      {
+        tag: "submit",
+        title: "Open submissions",
+        description:
+          "Found something great? Paste a GitHub repository URL to load public details automatically, then confirm and submit through a public issue."
+      },
+      {
+        tag: "comfort",
+        title: "Dark mode and two languages",
+        description:
+          "Follow the system or switch between light and dark themes manually. The interface speaks Simplified Chinese and English and remembers your choice."
+      }
+    ],
+    featureAllCategories: "All categories",
+    featureCategoryTools: (count) => `${count} tools`,
+    featureSubmitRepo: "Repository URL",
+    featureSubmitName: "Name",
+    featureSubmitCategory: "Category",
+    featureSubmitDescription: "Description",
+    featureSubmitHint: "You confirm on GitHub before submitting",
+    latestToolsDescription: "Recently added tools, updated continuously.",
+    latestArticlesDescription:
+      "Tutorials, announcements and roundups to help you put tools to work.",
+    faqTitle: "Frequently asked questions",
+    faqItems: (siteName) => [
+      {
+        question: `What is ${siteName}?`,
+        answer: `${siteName} is an open-source tool directory and content platform for collecting, organizing, and showcasing useful internet projects. It also publishes articles, aggregates RSS feeds, and can push content to Telegram.\n\nIt is built with React, TypeScript, and Cloudflare Pages Functions, with data stored in Cloudflare D1, so there is no traditional server to maintain. The public site handles browsing, search, and tool submissions, while the admin workspace manages tools, articles, feeds, site settings, and backups.`
+      },
+      {
+        question: `Is ${siteName} open source? Can I self-host it?`,
+        answer: `Yes. ${siteName} is released under the MIT license and hosted on GitHub (shaoyouvip/htools), so you can inspect, modify, and deploy your own copy.\n\nAll you need is a Cloudflare account: fork or import the repository, connect it to Cloudflare Pages, create a D1 database bound as DB, and configure the admin password and other environment variables. Database tables are initialized or upgraded automatically on the first API request, with no manual migration.`
+      },
+      {
+        question: `Does ${siteName} cost anything?`,
+        answer: `No. The project is free and open source. Browsing the directory, reading articles, and recommending tools are all free; signing in is only for the admin console.\n\nWhen you self-host, all data stays in your own Cloudflare account. Any cost comes only from your Cloudflare Pages and D1 usage under your Cloudflare plan.`
+      },
+      {
+        question: "How do I recommend a tool?",
+        answer:
+          "Open the Submit Tool page and fill in the project URL, name, description, and category. If you provide a GitHub repository URL, the public repository details are loaded automatically.\n\nThe site first checks whether the project is already listed. If it is new, your details are carried over to GitHub as a public issue for the maintainers to review, keeping the whole process transparent."
+      },
+      {
+        question: "What can I manage in the admin workspace?",
+        answer:
+          "The admin workspace covers tools and categories (including category icons), tool details, Markdown articles, RSS feeds, and site settings in one place.\n\nFeed entries can be converted into on-site articles, and you can import a public /api/htools.json tool source from another site. The database starts empty; you can import the default tool source or add entries manually."
+      },
+      {
+        question: "Can I push content to Telegram?",
+        answer:
+          "Yes. Add a Telegram Bot Token, then set the destination and test the connection in the admin workspace. Tools, articles, feed items, and custom messages can all be pushed to Telegram and reviewed in one place.\n\nTo avoid unwanted noise, every push is triggered manually by an administrator."
+      },
+      {
+        question: "What does the GitHub integration do?",
+        answer:
+          "When a GitHub repository URL is provided, its public metadata is filled in automatically. Tool detail pages can show repository information, releases, and a cached README stored on your site, so visitors do not wait on GitHub.\n\nSetting GITHUB_TOKEN raises the server-side rate limit; without it, the app falls back to anonymous requests, which still work within GitHub's public limits."
+      },
+      {
+        question: "Is AI required?",
+        answer:
+          "No. AI is optional. After binding Workers AI to your Cloudflare Pages project, you can pick a model in the admin service settings to generate tool descriptions, article summaries, and tags, or convert common documents to Markdown.\n\nIf it is not bound or enabled, everything else keeps working and all content can still be edited by hand."
+      },
+      {
+        question: "Is there built-in analytics?",
+        answer:
+          "Yes. Anonymous tool analytics are built in, with no third-party analytics service required. Tool visits and outbound clicks are counted per calendar day in Beijing time, and the admin workspace shows trends and rankings.\n\nOnly anonymous events are recorded, not personal identities."
+      },
+      {
+        question: "Which themes and languages are supported?",
+        answer:
+          "Light, dark, and system themes are available, along with Simplified Chinese and English. Your choice is remembered after switching.\n\nThe site also ships sitemap, RSS, and JSON Feed outputs, and tunes metadata for search engines and AI agents."
+      },
+      {
+        question: "Can I back up or migrate my data?",
+        answer:
+          "Yes. The admin workspace provides full backup and restore, so tools, articles, feeds, and site settings can be exported and imported together.\n\nThe public /api/htools.json source can also be imported by other sites, which makes it easy to sync directory data across instances."
+      },
+      {
+        question: "Can I change the site name and appearance in the admin?",
+        answer:
+          "Yes. The site name, icon, homepage copy, category icons, and footer can all be adjusted in the admin settings, and the public site updates to match without code changes.\n\nFor example, after renaming the site, the navigation, footer brand, and the site name used in the homepage FAQ all follow the new name."
+      }
+    ],
+    ctaTitle: "Ready to find your next favorite tool?",
+    ctaDescription:
+      "Browse the full directory now, or share a project you are working on.",
     footerDescription:
       "Explore curated tools and resources to accelerate your indie development journey.",
     footerProduct: "Product",
@@ -199,7 +348,15 @@ export const en: Messages = {
   },
   articlesPage: {
     title: "Articles",
-    description: "Read tutorials, announcements, and resource roundups for practical ideas."
+    description: "Read tutorials, announcements, and resource roundups for practical ideas.",
+    allPosts: "All posts",
+    latestPost: "Latest post",
+    showLatestCard: "Latest post card"
+  },
+  toolsPage: {
+    allTools: "All tools",
+    featuredTool: "Featured tool",
+    showFeaturedCard: "Featured card"
   },
   pagination: {
     label: "Pagination",
@@ -207,6 +364,10 @@ export const en: Messages = {
     next: "Next page",
     page: (page) => `Page ${page}`,
     more: "More pages"
+  },
+  categoryScroll: {
+    previous: "Scroll categories left",
+    next: "Scroll categories right"
   },
   publicMeta: {
     aboutDescription:
@@ -256,7 +417,10 @@ export const en: Messages = {
     readArticles: "Read articles and resource notes",
     submitTool: "Recommend a new open-source project",
     about: "Learn about this site and project",
-    admin: "Open the admin console"
+    admin: "Open the admin console",
+    hintNavigate: "Navigate",
+    hintSelect: "Select",
+    hintClose: "Close"
   },
   theme: {
     light: "Light",
@@ -287,8 +451,8 @@ export const en: Messages = {
     description:
       "Share the project name, URL, description, and category, then continue to GitHub to confirm the issue.",
     guideIntroTitle: "Help maintain a practical tool directory",
-    guideIntroDescription:
-      "HTools accepts tool recommendations through GitHub issues. A GitHub repository URL can load public details automatically, and you make the final submission on GitHub so discussion and review stay transparent.",
+    guideIntroDescription: (siteName) =>
+      `${siteName} accepts tool recommendations through GitHub issues. A GitHub repository URL can load public details automatically, and you make the final submission on GitHub so discussion and review stay transparent.`,
     guideTitle: "Submission notes",
     guideDescription:
       "Make sure the project URL is publicly reachable. GitHub projects can load repository details automatically, while other projects can be entered manually.",
@@ -296,8 +460,8 @@ export const en: Messages = {
     guideContentDescription:
       "Review the project name, URL, short description, tags, and closest category. Automatically loaded details can still be edited.",
     guideReviewTitle: "Review flow",
-    guideReviewDescription:
-      "HTools first checks whether the project is already listed. New projects continue to GitHub with prepared issue content for your confirmation.",
+    guideReviewDescription: (siteName) =>
+      `${siteName} first checks whether the project is already listed. New projects continue to GitHub with prepared issue content for your confirmation.`,
     guideAfterTitle: "Good to know",
     guideAfterDescription:
       "Automatic loading does not overwrite your manual edits. Prefer a stable official URL; maintainers can adjust the category during review.",

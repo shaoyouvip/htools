@@ -36,9 +36,26 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       DEFAULT_PAGE_LIMIT,
       MAX_PAGE_LIMIT
     );
-    const pageNumber = readPageNumber(url.searchParams.get("page"));
+    const pageParam = url.searchParams.get("page");
+    const pageNumber = readPageNumber(pageParam);
+    const offsetParam = url.searchParams.get("offset");
+    let explicitOffset: number | null = null;
+    if (offsetParam !== null) {
+      const trimmedOffset = offsetParam.trim();
+      const parsedOffset = Number(trimmedOffset);
+      if (!/^\d+$/.test(trimmedOffset) || !Number.isSafeInteger(parsedOffset)) {
+        throw new InvalidRequestError("offset is invalid.");
+      }
+      explicitOffset = Math.min(parsedOffset, 100000);
+    }
     const includeCounts = url.searchParams.get("counts") !== "0";
     const cursor = parseCursor(url.searchParams.get("cursor"), category);
+    if (cursor && explicitOffset !== null) {
+      throw new InvalidRequestError("cursor and offset cannot be used together.");
+    }
+    if (cursor && pageParam !== null) {
+      throw new InvalidRequestError("cursor and page cannot be used together.");
+    }
     const cacheVersion = await getPublicApiCacheVersion(env);
     const cacheKey = [
       PUBLIC_API_CACHE_KEYS.articles,
@@ -46,6 +63,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
       `category=${category}`,
       `cursor=${cursor ? encodeCursor(cursor) : ""}`,
       `page=${pageNumber}`,
+      `offset=${explicitOffset ?? ""}`,
       `counts=${includeCounts ? 1 : 0}`
     ].join("|");
 
@@ -67,7 +85,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
         params.push(cursor.sortKey, cursor.sortKey, cursor.id);
       }
 
-      const offset = (pageNumber - 1) * limit;
+      const offset = explicitOffset ?? (pageNumber - 1) * limit;
       const [result, categoryCountRows] = await Promise.all([
         db.prepare(
           `SELECT id, slug, title, summary, cover_image, category, tags,
@@ -76,9 +94,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, waitUntil
            FROM articles
            WHERE ${conditions.join(" AND ")}
            ORDER BY sort_key DESC, id DESC
-           LIMIT ?${pageNumber > 1 ? " OFFSET ?" : ""}`
+           LIMIT ?${offset > 0 ? " OFFSET ?" : ""}`
         )
-          .bind(...params, limit + 1, ...(pageNumber > 1 ? [offset] : []))
+          .bind(...params, limit + 1, ...(offset > 0 ? [offset] : []))
           .all<PublicArticlePageRow>(),
         includeCounts
           ? db.prepare(

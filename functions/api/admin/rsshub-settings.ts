@@ -2,6 +2,7 @@ import {
   getDatabase,
   getRssHubSettings,
   json,
+  readJsonObject,
   requireAdmin,
   saveRssHubSettings,
   writeErrorResponse,
@@ -27,7 +28,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
     return json({
       settings: await saveRssHubSettings(
         await getDatabase(env),
-        (await request.json()) as { enabled?: unknown; baseUrl?: unknown }
+        await readJsonObject(request)
       )
     });
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   json,
   jsonDeleted,
   jsonError,
+  readJsonObject,
   requireAdmin,
   validateArticlePayload,
   writeErrorResponse,
@@ -44,7 +45,7 @@ export const onRequestPatch: PagesFunction<Env> = async ({
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as { published?: unknown };
+    const payload = await readJsonObject(request);
     if (typeof payload.published !== "boolean") {
       return badRequest("published must be a boolean.");
     }
@@ -106,7 +107,7 @@ export const onRequestPut: PagesFunction<Env> = async ({
       return jsonError("Article not found.", "NOT_FOUND", { status: 404 });
     }
 
-    const payload = validateArticlePayload((await request.json()) as object);
+    const payload = validateArticlePayload(await readJsonObject(request));
     const slug = await createUniqueArticleSlug(db, payload.slug, id);
     const now = new Date().toISOString();
     const publishedAt = payload.published
@@ -159,15 +160,19 @@ export const onRequestDelete: PagesFunction<Env> = async ({
     return unauthorized;
   }
 
-  const id = String(params.id ?? "");
-  const db = await getDatabase(env);
-  const result = await db.prepare("DELETE FROM articles WHERE id = ?").bind(id).run();
-  if (!result.meta.changes) {
-    return jsonError("Article not found.", "NOT_FOUND", { status: 404 });
+  try {
+    const id = String(params.id ?? "");
+    const db = await getDatabase(env);
+    const [deleteResult] = await db.batch([
+      db.prepare("DELETE FROM articles WHERE id = ?").bind(id),
+      db.prepare("UPDATE content_items SET article_id = NULL WHERE article_id = ?").bind(id)
+    ]);
+    if (!deleteResult.meta.changes) {
+      return jsonError("Article not found.", "NOT_FOUND", { status: 404 });
+    }
+    await invalidatePublicApiCache(env);
+    return jsonDeleted("article", id);
+  } catch (error) {
+    return writeErrorResponse(error, "Unable to delete article.");
   }
-  await db.prepare("UPDATE content_items SET article_id = NULL WHERE article_id = ?")
-    .bind(id)
-    .run();
-  await invalidatePublicApiCache(env);
-  return jsonDeleted("article", id);
 };

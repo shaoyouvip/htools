@@ -1,4 +1,5 @@
 import {
+  GitHubMetadataError,
   badRequest,
   json,
   loadGitHubToolMetadata,
@@ -37,20 +38,21 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unable to load GitHub metadata.";
+    const code = error instanceof GitHubMetadataError ? error.code : null;
 
-    if (message === "URL must be a GitHub repository.") {
+    if (code === "invalid_url" || message === "URL must be a GitHub repository.") {
       return badRequest(message);
     }
-    if (message === "GitHub metadata request timed out.") {
+    if (code === "timed_out" || message === "GitHub metadata request timed out.") {
       return json(
         { error: message, code: "GITHUB_METADATA_TIMEOUT" },
         { status: 504 }
       );
     }
+    if (code === "not_found" || message === "GitHub repository not found.") {
+      return json({ error: message }, { status: 404 });
+    }
 
-    return json(
-      { error: message },
-      { status: message === "GitHub repository not found." ? 404 : 502 }
-    );
+    return json({ error: message }, { status: 502 });
   }
 };

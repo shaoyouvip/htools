@@ -72,6 +72,7 @@ test("sitemap lastmod follows the same actual modification date", () => {
   assert.match(sitemapSource, /const metadata = createPublicArticleMetadata/);
   assert.match(sitemapSource, /metadata\.dateModified/);
   assert.match(sitemapSource, /return date \? date\.toISOString\(\) : ""/);
+  assert.match(sitemapSource, /SELECT id, updated_at FROM tools ORDER BY id LIMIT 1000/);
   assert.doesNotMatch(
     sitemapSource,
     /article\.published_at \?\? article\.updated_at/

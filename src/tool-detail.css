@@ -1,6 +1,3 @@
-.tool-detail-entry { display: block; color: inherit; text-decoration: none; }
-.tool-detail-entry:focus-visible .tool-card-overlay, .tool-detail-entry:hover .tool-card-overlay { opacity: 1; }
-
 .tool-detail-wrap { min-width: 0; color: var(--text); background: var(--bg); }
 .tool-detail-frame { width: min(1240px, calc(100% - clamp(40px, 8vw, 112px))); margin-inline: auto; }
 .tool-detail-title h1, .tool-detail-error h1, .tool-detail-panel > h2, .tool-detail-description, .tool-detail-panel > p, .tool-detail-media, .tool-detail-timeline { margin: 0; }
@@ -42,7 +39,8 @@
 .tool-overview-facts dt { color: var(--muted); font-size: 12px; font-weight: 550; line-height: 1.4; }
 .tool-overview-facts dd { margin: 5px 0 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
 .tool-overview-fact.is-description dd { white-space: pre-line; }
-.tool-overview-facts a { border-radius: 3px; color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.tool-overview-facts a { position: relative; border-radius: 3px; color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.tool-overview-facts a::before { content: ""; position: absolute; inset: -13px -8px; }
 .tool-overview-facts a:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
 .tool-overview-loading { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 .tool-resource-list { display: grid; margin-top: 14px; }
@@ -55,9 +53,10 @@
 .tool-resource-row:hover strong, .tool-resource-row:focus-visible strong { text-decoration: underline; }
 .tool-detail-wrap .tool-detail-media { margin-top: 12px; }
 .tool-detail-media img { display: block; width: 100%; max-height: 290px; object-fit: contain; border: 1px solid var(--border-soft); border-radius: 10px; }
-.tool-detail-wrap .tool-detail-taxonomy { margin-top: 17px; font-size: 14px; }
+.tool-detail-wrap .tool-detail-taxonomy { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 17px; }
+.tool-detail-taxonomy a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--detail-control-height); max-width: 100%; overflow-wrap: anywhere; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: transparent; font-size: 13px; font-weight: 550; }
 .tool-detail-topics { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 0; padding: 0; list-style: none; }
-.tool-detail-topics li { max-width: 100%; padding: 4px 9px; border: 1px solid var(--border-soft); background: transparent; border-radius: 7px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.tool-detail-topics li { max-width: 100%; padding: 4px 9px; border: 1px solid var(--border-soft); background: transparent; border-radius: 999px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .tool-releases-panel { display: flex; flex-direction: column; }
 .tool-release-list { display: grid; margin: 14px 0 0; padding: 0; list-style: none; }
 .tool-release-list li + li { border-top: 1px solid var(--border-soft); }
@@ -85,8 +84,8 @@
 .tool-detail-mark { position: relative; overflow: hidden; }
 .tool-detail-mark img { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; border-radius: inherit; background: var(--surface); }
 .tool-repo-notice .ghost-button { min-height: 28px; padding: 2px 9px; font-size: 13px; }
-.tool-detail-trail a, .tool-detail-taxonomy a { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
-.tool-detail-trail a:is(:hover,:focus-visible), .tool-detail-taxonomy a:is(:hover,:focus-visible) { text-decoration-color: currentColor; }
+.tool-detail-trail a { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.tool-detail-trail a:is(:hover,:focus-visible) { text-decoration-color: currentColor; }
 .tool-document-tabs { display: inline-flex; max-width: 100%; gap: 4px; margin-bottom: 16px; padding: 4px; border: 1px solid var(--border); border-radius: 999px; background: transparent; }
 .tool-document-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid transparent; border-radius: inherit; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
 .tool-document-tabs button[aria-selected="true"] { background: transparent; border-color: var(--border); color: var(--text); }
@@ -116,6 +115,7 @@
   .tool-related-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .tool-detail-frame { width: calc(100% - 32px); }
   .tool-detail-trail { padding-left: 12px; }
+  .tool-detail-trail a { display: inline-flex; min-width: 32px; align-items: center; min-height: 32px; }
   .tool-detail-title { gap: 11px; }
   .tool-detail-mark { width: 38px; font-size: 13px; }
   .tool-detail-strip { gap: 10px 16px; }

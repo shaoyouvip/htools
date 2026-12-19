@@ -5,6 +5,7 @@ import {
   getDatabase,
   json,
   jsonError,
+  readJsonObject,
   requireAdmin,
   resolveContentSourceFetchUrl,
   validateContentSourcePayload,
@@ -45,7 +46,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   try {
     const db = await getDatabase(env);
     const payload = validateContentSourcePayload(
-      (await request.json()) as object
+      await readJsonObject(request)
     );
     const existing = await db.prepare(
       "SELECT id FROM content_sources WHERE url = ?"

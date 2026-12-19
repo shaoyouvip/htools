@@ -36,12 +36,13 @@ const categoryIconUrl = await compile("components/CategoryIcon.tsx", {
 }, (source) => transpileTypeScript(source, { fileName: "CategoryIcon.tsx" }));
 const { getPublicToolRepo } = await import(toolHelpers);
 const controlsUrl = await compile("components/PublicDirectoryControls.tsx", {
+  "react": import.meta.resolve("react"),
   "react/jsx-runtime": import.meta.resolve("react/jsx-runtime"),
   "lucide-react": import.meta.resolve("lucide-react"),
   "./CategoryIcon": categoryIconUrl,
   "../tool-helpers": toolHelpers
 }, (source) => transpileTypeScript(source, { fileName: "PublicDirectoryControls.tsx" }));
-const { CategoryRail, DirectoryPagination } = await import(controlsUrl);
+const { BlogPagination, CategoryRail, DirectoryPagination } = await import(controlsUrl);
 const { CategoryIcon } = await import(categoryIconUrl);
 const { translations } = await import(i18nUrl);
 const defaults = {
@@ -64,6 +65,27 @@ test("公共分页保留首页、中间页和末页的页码窗口", () => {
   assert.deepEqual(pageValues(pagination({ currentPage: 6, totalPages: 12 })), [1, "...", 5, 6, 7, "...", 12]);
   assert.deepEqual(pageValues(pagination({ currentPage: 10, hasNextPage: false })), [1, "...", 6, 7, 8, 9, 10]);
   assert.deepEqual(pageValues(pagination({ totalPages: 3 })), [1, 2, 3]);
+});
+
+test("分页服务端首帧不读取 matchMedia，手机端 hydration 结构保持一致", () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {
+    matchMedia: () => ({
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {}
+    })
+  };
+  try {
+    const html = renderToStaticMarkup(createElement(BlogPagination, {
+      ...defaults, currentPage: 1, totalPages: 14
+    }));
+    assert.ok(html.includes('aria-label="第 3 页"'));
+    assert.ok(html.includes('aria-label="第 14 页"'));
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
 });
 
 test("总数未知时只显示当前页，以 hasNextPage 决定能否继续", () => {

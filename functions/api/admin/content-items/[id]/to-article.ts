@@ -11,6 +11,7 @@ import {
   normalizeFeedItemTags,
   normalizeFeedItemSummary,
   normalizeFeedItemTitle,
+  readJsonObject,
   requireAdmin,
   safelyParseTags,
   type ArticleRow,
@@ -46,18 +47,18 @@ export const onRequestPost: PagesFunction<Env> = async ({
       return jsonError("Content item not found.", "NOT_FOUND", { status: 404 });
     }
 
-    const payload = await request.json().catch(() => ({}));
+    const payload = await readJsonObject(request);
     const category =
-      typeof (payload as { category?: unknown }).category === "string"
-        ? (payload as { category: string }).category.trim().slice(0, 48)
+      typeof payload.category === "string"
+        ? payload.category.trim().slice(0, 48)
         : "";
-    const published = (payload as { published?: unknown }).published === true;
-    const summaryOverride = typeof (payload as { summary?: unknown }).summary === "string"
-      ? (payload as { summary: string }).summary.trim().slice(0, 6000)
+    const published = payload.published === true;
+    const summaryOverride = typeof payload.summary === "string"
+      ? payload.summary.trim().slice(0, 6000)
       : "";
-    const tagsOverride = Array.isArray((payload as { tags?: unknown }).tags)
+    const tagsOverride = Array.isArray(payload.tags)
       ? Array.from(new Set(
-          (payload as { tags: unknown[] }).tags
+          payload.tags
             .filter((tag): tag is string => typeof tag === "string")
             .map((tag) => tag.replace(/^#+/, "").trim().slice(0, 48))
             .filter(Boolean)

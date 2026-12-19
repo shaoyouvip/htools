@@ -102,3 +102,104 @@ test("html-looking source inside code blocks is not converted as article formatt
   assert.doesNotMatch(markdown, /^1\. Code item$/m);
   assert.doesNotMatch(markdown, /^#### Code heading$/m);
 });
+
+test("code blocks decode XML entities only once", () => {
+  const markdown = htmlToMarkdown(
+    '<pre><code>&lt;div&gt;A &amp;amp; B&lt;/div&gt;</code></pre>',
+    "https://example.com/post"
+  );
+
+  assert.match(markdown, /<div>A &amp; B<\/div>/);
+  assert.doesNotMatch(markdown, /<div>A & B<\/div>/);
+});
+
+test("table cells decode XML entities only once", () => {
+  const markdown = htmlToMarkdown(
+    '<table><thead><tr><th>Col</th></tr></thead><tbody><tr><td>&lt;span&gt;A &amp;amp; B&lt;/span&gt;</td></tr></tbody></table>',
+    "https://example.com/post"
+  );
+
+  assert.match(markdown, /\| <span>A &amp; B<\/span> \|/);
+  assert.doesNotMatch(markdown, /\| <span>A & B<\/span> \|/);
+});
+
+test("numeric entity-encoded ampersands are not decoded twice", () => {
+  const markdown = htmlToMarkdown(
+    "<p>A &#38;amp; B</p>",
+    "https://example.com/post"
+  );
+
+  assert.match(markdown, /A &amp; B/);
+  assert.doesNotMatch(markdown, /A & B/);
+});
+
+test("entity-encoded table delimiters and line breaks are decoded before markdown escaping", () => {
+  const pipe = htmlToMarkdown(
+    "<table><tr><td>A &#124; B</td></tr></table>",
+    "https://example.com/post"
+  );
+  const newline = htmlToMarkdown(
+    "<table><tr><td>line1&#10;line2</td></tr></table>",
+    "https://example.com/post"
+  );
+
+  assert.equal(pipe, "| A \\| B |\n| --- |");
+  assert.equal(newline, "| line1 line2 |\n| --- |");
+});
+
+test("code blocks inside table cells are restored without leaking placeholders", () => {
+  const markdown = htmlToMarkdown(
+    '<table><tr><th>Col</th></tr><tr><td><pre><code class="language-js">const answer = 42;</code></pre></td></tr></table>',
+    "https://example.com/post"
+  );
+
+  assert.doesNotMatch(markdown, /@@HTOOLS_HTML_BLOCK_/);
+  assert.match(markdown, /const answer = 42;/);
+});
+
+test("literal placeholder-like text in code blocks and tables is preserved once", () => {
+  assert.equal(
+    htmlToMarkdown(
+      "<pre><code>const s = '@@HTOOLS_HTML_BLOCK_0@@';</code></pre>",
+      "https://example.com/post"
+    ),
+    "```\nconst s = '@@HTOOLS_HTML_BLOCK_0@@';\n```"
+  );
+  assert.equal(
+    htmlToMarkdown(
+      "<table><tr><th>Col</th></tr><tr><td>@@HTOOLS_HTML_BLOCK__0@@</td></tr></table>",
+      "https://example.com/post"
+    ),
+    "| Col |\n| --- |\n| @@HTOOLS_HTML_BLOCK__0@@ |"
+  );
+  assert.equal(
+    htmlToMarkdown(
+      "<pre><code>&#64;&#64;HTOOLS_HTML_BLOCK_0@@</code></pre>",
+      "https://example.com/post"
+    ),
+    "```\n@@HTOOLS_HTML_BLOCK_0@@\n```"
+  );
+  assert.equal(
+    htmlToMarkdown(
+      "<table><tr><td>&#64;&#64;HTOOLS_HTML_BLOCK_0@@</td></tr></table>",
+      "https://example.com/post"
+    ),
+    "| @@HTOOLS_HTML_BLOCK_0@@ |\n| --- |"
+  );
+  assert.equal(
+    htmlToMarkdown(
+      "<pre><code>@@<span>HTOOLS_HTML_BLOCK_0@@</span></code></pre>",
+      "https://example.com/post"
+    ),
+    "```\n@@HTOOLS_HTML_BLOCK_0@@\n```"
+  );
+});
+
+test("entity-encoded backticks are decoded before choosing the code fence", () => {
+  const markdown = htmlToMarkdown(
+    "<pre><code>&#96;&#96;&#96;js\nconst a=1;</code></pre>",
+    "https://example.com/post"
+  );
+
+  assert.equal(markdown, "````\n```js\nconst a=1;\n````");
+});

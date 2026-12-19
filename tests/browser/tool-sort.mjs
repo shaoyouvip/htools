@@ -41,12 +41,12 @@ async function visible(selector) {
 
 async function readToolOrder() {
   await until(
-    () => evaluate(client, "document.querySelectorAll('.tool-grid .tool-title-link').length === 3"),
+    () => evaluate(client, "document.querySelectorAll('.blog-grid .blog-card-title').length === 3"),
     "三个排序工具卡片"
   );
   return evaluate(
     client,
-    "[...document.querySelectorAll('.tool-grid .tool-title-link')].map(link => link.getAttribute('href'))"
+    "[...document.querySelectorAll('.blog-grid .blog-card-title')].map(link => link.getAttribute('href'))"
   );
 }
 
@@ -133,11 +133,11 @@ try {
     const all = await readToolOrder();
     assert.deepEqual(all, expected, `${width}px 全部视图应保持添加顺序`);
 
-    await navigate(client, `${origin}/tools?category=Sort%20QA`);
+    await navigate(client, `${origin}/tools/category/Sort%20QA`);
     const category = await readToolOrder();
     assert.deepEqual(category, expected, `${width}px 分类视图应保持添加顺序`);
 
-    await navigate(client, `${origin}/tools?category=${encodeURIComponent("精选")}`);
+    await navigate(client, `${origin}/tools/category/featured`);
     const featured = await readToolOrder();
     assert.deepEqual(featured, expected, `${width}px 精选视图应保持添加顺序`);
 
@@ -162,7 +162,11 @@ try {
     try {
       await stopIsolatedPagesDev(server?.child);
     } finally {
-      await safeRemove(base, runtime);
+      try {
+        await safeRemove(base, runtime);
+      } catch {
+        /* 沙箱可能拦截批量删除，运行目录保留在 tmp。 */
+      }
     }
   }
 }

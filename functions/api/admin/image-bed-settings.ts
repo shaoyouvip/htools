@@ -5,6 +5,7 @@ import {
 } from "../../_image-bed";
 import {
   json,
+  readJsonObject,
   requireAdmin,
   type Env
 } from "../../_shared";
@@ -23,7 +24,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   const unauthorized = await requireAdmin(request, env);
   if (unauthorized) return unauthorized;
   try {
-    return json({ settings: await saveImageBedSettings(env, await request.json()) });
+    return json({ settings: await saveImageBedSettings(env, await readJsonObject(request)) });
   } catch (error) {
     return writeImageBedErrorResponse(error, "Unable to save image bed settings.");
   }

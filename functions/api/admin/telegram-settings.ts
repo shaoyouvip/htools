@@ -5,6 +5,7 @@ import {
 } from "../../_telegram";
 import {
   json,
+  readJsonObject,
   requireAdmin,
   type Env
 } from "../../_shared";
@@ -25,11 +26,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as {
-      enabled?: unknown;
-      target?: unknown;
-      footerMarkdown?: unknown;
-    };
+    const payload = await readJsonObject(request);
     return json({ settings: await saveTelegramSettings(env, payload) });
   } catch (error) {
     return writeTelegramErrorResponse(error, "Unable to save Telegram settings.");

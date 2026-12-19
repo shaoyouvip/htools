@@ -1,40 +1,60 @@
 import type { ProxyMode, ProxyScope, ProxySettings } from "./types";
+import {
+  normalizeProxyBaseUrl,
+  normalizeProxyMode,
+  normalizeProxyScope,
+  proxifyHttpUrl
+} from "../shared/proxy-url";
+
+export { normalizeProxyBaseUrl, normalizeProxyMode, normalizeProxyScope };
 
 export const DEFAULT_PROXY_MODE: ProxyMode = "prefix";
 export const DEFAULT_PROXY_SCOPE: ProxyScope = "all";
 
-export function normalizeProxyMode(value: unknown): ProxyMode {
-  return value === "edgeone-proxy" || value === "edgeone-advanced" || value === "prefix"
-    ? value
-    : DEFAULT_PROXY_MODE;
-}
-
-export function normalizeProxyScope(value: unknown): ProxyScope {
-  return value === "images" || value === "all" ? value : DEFAULT_PROXY_SCOPE;
-}
-
-export function normalizeProxyBaseUrl(value: string) {
+export function toSafeExternalHref(value: string) {
   const trimmed = value.trim();
 
   if (!trimmed) {
     return "";
   }
 
-  const withProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
-
   try {
-    const url = new URL(withProtocol);
+    const url = new URL(trimmed);
 
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      url.username ||
+      url.password
+    ) {
       return "";
     }
 
-    return `${url.origin}${url.pathname.replace(/\/?$/, "/")}`;
+    return url.toString();
   } catch {
     return "";
   }
+}
+
+export function toSafeHref(value: string) {
+  const trimmed = value.trim();
+
+  if (!trimmed) {
+    return "";
+  }
+
+  if (trimmed.startsWith("//")) {
+    return toSafeExternalHref(`https:${trimmed}`);
+  }
+
+  if (/^(?:mailto|tel):/i.test(trimmed)) {
+    return /[\u0000-\u001f\u007f]/.test(trimmed) ? "" : trimmed;
+  }
+
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) {
+    return toSafeExternalHref(trimmed);
+  }
+
+  return /[\u0000-\u001f\u007f]/.test(trimmed) ? "" : trimmed;
 }
 
 export function proxifyUrl(
@@ -45,13 +65,6 @@ export function proxifyUrl(
   const trimmed = value.trim();
 
   if (!trimmed || !settings.enabled || !settings.baseUrl) {
-    return trimmed;
-  }
-
-  const scope = normalizeProxyScope(settings.scope);
-  const resourceType = options.resourceType ?? "link";
-
-  if (scope === "images" && resourceType !== "image") {
     return trimmed;
   }
 
@@ -69,36 +82,8 @@ export function proxifyUrl(
       return trimmed;
     }
 
-    const targetUrl = url.toString();
-    const baseUrl = normalizeProxyBaseUrl(settings.baseUrl);
-
-    if (!baseUrl) {
-      return trimmed;
-    }
-
-    const mode = normalizeProxyMode(settings.mode);
-
-    if (mode === "edgeone-proxy") {
-      return createProxyQueryUrl(baseUrl, "proxy", targetUrl);
-    }
-
-    if (mode === "edgeone-advanced") {
-      return createProxyQueryUrl(baseUrl, "advanced-proxy", targetUrl);
-    }
-
-    return `${baseUrl}${targetUrl}`;
+    return proxifyHttpUrl(url.toString(), settings, options);
   } catch {
     return trimmed;
   }
-}
-
-function createProxyQueryUrl(baseUrl: string, route: string, targetUrl: string) {
-  const url = new URL(baseUrl);
-  const basePath = url.pathname.replace(/\/?$/, "/");
-  url.pathname = `${basePath}${route}`.replace(/\/{2,}/g, "/");
-  url.search = "";
-  url.searchParams.set("url", targetUrl);
-  url.hash = "";
-
-  return url.toString();
 }

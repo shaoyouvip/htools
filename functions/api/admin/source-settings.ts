@@ -3,6 +3,7 @@ import {
   invalidatePublicApiCache,
   json,
   jsonError,
+  readJsonObject,
   requireAdmin,
   writeErrorResponse,
   type Env
@@ -35,7 +36,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as { enabled?: unknown };
+    const payload = await readJsonObject(request);
     const enabled = payload.enabled === true;
 
     const db = await getDatabase(env);

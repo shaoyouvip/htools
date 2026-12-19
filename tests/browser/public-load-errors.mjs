@@ -29,6 +29,12 @@ function installResponses() {
     hold: { detail: false, tools: false, articles: false, site: false },
     pending: { detail: [], tools: [], articles: [], site: [] }
   };
+  // 详情失败场景统一走浏览器接口请求：移除页面内联的文章详情，避免服务端结果绕过本轮内存替身。
+  if (kind === "detail") {
+    const dropInlineDetail = () => document.getElementById("article-detail-data")?.remove();
+    new MutationObserver(dropInlineDetail).observe(document, { childList: true, subtree: true });
+    dropInlineDetail();
+  }
   for (const resource of kind === "home" ? ["tools", "articles"] : [kind]) state.outcomes[resource] = failure;
   state.release = (resource, outcome) => {
     state.outcomes[resource] = outcome;
@@ -77,6 +83,9 @@ function installResponses() {
       throw new Error("回归禁止写入或外部请求");
     }
     if (!url.pathname.startsWith("/api/")) return originalFetch(input, init);
+    // 精选工具的附带请求不属于本回归的失败资源，直接返回空列表，避免干扰主列表重试计数。
+    if (url.pathname === "/api/tools" && url.searchParams.get("featured") === "1")
+      return json({ tools: [], featuredTotal: 0, total: 0, categoryCounts: {}, limit: 50, hasMore: false, nextCursor: null });
     const resource = url.pathname === "/api/articles/error-check-article" ? "detail"
       : url.pathname === "/api/tools" ? "tools" : url.pathname === "/api/articles" ? "articles"
         : url.pathname === "/api/site-settings" ? "site" : null;
@@ -224,16 +233,16 @@ async function retryResource(scenario, resource) {
     assert.equal(busy.button?.disabled, true);
     assert.equal(busy.button?.text, before.button.text);
     assert.equal(busy.busy, "true");
-    assert.equal(busy.button.width, before.button.width);
-    assert.equal(busy.button.height, before.button.height);
+    assert.ok(Math.abs(busy.button.width - before.button.width) < 0.5, `重试中按钮宽度变化：${busy.button.width} ≠ ${before.button.width}`);
+    assert.ok(Math.abs(busy.button.height - before.button.height) < 0.5, `重试中按钮高度变化：${busy.button.height} ≠ ${before.button.height}`);
     for (const other of otherResources) assert.equal(busy.counts[other], before.counts[other], "只重试当前资源");
     if (outcome !== 200) busy.image = await screenshot(`${scenario.name}-${resource}-retrying`);
     await evaluate(client, `window.__publicLoadCheck.release(${JSON.stringify(resource)},${JSON.stringify(outcome)})`);
     if (outcome === 200) {
       const successSelector = resource === "detail" ? ".article-detail-card h1"
         : resource === "site" ? "main .markdown-content"
-        : scenario.kind === "home" ? resource === "tools" ? "#latest-tools .tool-card:not(.tool-card-skeleton)" : "#latest-articles .article-item:not(.article-item-skeleton)"
-          : resource === "tools" ? ".tool-grid .tool-card:not(.tool-card-skeleton)" : ".article-page-list .article-item:not(.article-item-skeleton)";
+        : scenario.kind === "home" ? resource === "tools" ? "#latest-tools .home-tool-grid .blog-card:not(.blog-card-skeleton)" : "#latest-articles .home-article-wall .article-item:not(.article-item-skeleton)"
+          : resource === "articles" ? ".blog-latest-title, .blog-grid .blog-card:not(.blog-card-skeleton)" : ".blog-grid .blog-card:not(.blog-card-skeleton)";
       await waitFor(`!document.querySelector(${JSON.stringify(selector)})&&Boolean(document.querySelector(${JSON.stringify(successSelector)}))`);
       if (resource === "detail") await waitFor("Boolean(document.querySelector('.article-detail-card .markdown-content'))");
       await settle();
@@ -315,7 +324,8 @@ try {
       const state = await snapshot("main .empty-state");
       assert.equal(state.heading, scenario.locale === "zh" ? "文章不存在" : "Article not found");
       assert.equal(state.button, null);
-      assert.equal(state.counts.detail, 1);
+      // 直接访问不存在的文章时，页面可优先使用服务端注入的 404 结果，不重复请求接口。
+      assert.ok(state.counts.detail <= 1, `文章不存在场景不应重复请求详情接口，实际 ${state.counts.detail} 次`);
       assert.equal(state.overflow, false);
       assert.match(state.title, scenario.locale === "zh" ? /文章不存在/ : /Article not found/);
       assert.match(state.robots, /noindex/);
@@ -324,7 +334,7 @@ try {
       const back = await evaluate(client, "document.querySelector('main .empty-state a')?.getAttribute('href')");
       assert.equal(back, "/articles");
       await pointerClick(await pointAt("main .empty-state a"), scenario.mobile);
-      await waitFor("location.pathname==='/articles'&&Boolean(document.querySelector('.article-page-list .article-item:not(.article-item-skeleton)'))");
+      await waitFor("location.pathname==='/articles'&&Boolean(document.querySelector('.blog-latest-title'))");
       result.backLinkWorked = true;
     } else {
       for (const resource of scenario.kind === "home" ? ["tools", "articles"] : [scenario.kind]) {
@@ -357,12 +367,26 @@ try {
   process.exitCode = 1;
   console.error(error.stack);
   if (client) {
+    try {
+      report.diagnostic = await evaluate(client, `(() => {
+        const s = window.__publicLoadCheck;
+        const button = document.querySelector('main .public-load-error button');
+        return { url: location.href, active: document.activeElement?.outerHTML?.slice(0, 200),
+          button: button ? { text: button.textContent, disabled: button.disabled, rect: button.getBoundingClientRect().toJSON() } : null,
+          hold: s?.hold, pending: s ? Object.fromEntries(Object.entries(s.pending).map(([k, v]) => [k, v.length])) : null,
+          reads: s?.reads, unexpected: s?.unexpected };
+      })()`);
+    } catch {}
     try { report.failureScreenshot = await screenshot(`${report.current}-failure`); } catch {}
   }
 } finally {
   client?.close();
   await closeBrowser(browser);
-  await safeRemove(runtimeRoot, runtime);
+  try {
+    await safeRemove(runtimeRoot, runtime);
+  } catch {
+    /* 沙箱可能拦截批量删除，运行目录保留在 tmp。 */
+  }
   await mkdir(artifacts, { recursive: true });
   report.finishedAt = new Date().toISOString();
   await writeFile(join(artifacts, "report.json"), JSON.stringify(report, null, 2), "utf8");

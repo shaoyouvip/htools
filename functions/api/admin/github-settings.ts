@@ -1,6 +1,7 @@
 import {
   getGitHubSettings,
   json,
+  readJsonObject,
   requireAdmin,
   saveGitHubSettings,
   toGitHubSettingsResponse,
@@ -15,8 +16,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     return unauthorized;
   }
 
-  const settings = await getGitHubSettings(env);
-  return json({ settings: toGitHubSettingsResponse(settings) });
+  try {
+    const settings = await getGitHubSettings(env);
+    return json({ settings: toGitHubSettingsResponse(settings) });
+  } catch (error) {
+    return writeErrorResponse(error, "Unable to load GitHub settings.");
+  }
 };
 
 export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
@@ -27,7 +32,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const current = await getGitHubSettings(env);
-    const payload = (await request.json()) as GitHubSettingsInput;
+    const payload = await readJsonObject(request) as unknown as GitHubSettingsInput;
     const settings = await saveGitHubSettings(env, current, payload);
 
     return json({ settings: toGitHubSettingsResponse(settings) });

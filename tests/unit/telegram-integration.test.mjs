@@ -1031,7 +1031,16 @@ test("Telegram maps deleted messages, target changes, and permission failures to
     new Error("Telegram target has changed."),
     "fallback"
   );
+  const contentMissing = telegramBackend.writeTelegramErrorResponse(
+    new Error("Content item not found."),
+    "fallback"
+  );
 
+  assert.deepEqual(contentMissing, {
+    message: "Content item not found.",
+    code: "NOT_FOUND",
+    status: 404
+  });
   assert.deepEqual(missing, {
     message: "Telegram API: Bad Request: message to edit not found",
     code: "TELEGRAM_MESSAGE_NOT_FOUND",

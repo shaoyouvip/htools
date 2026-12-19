@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
 const build = await compileTypescriptModule(new URL("../../shared/tool-detail.ts", import.meta.url));
-const { toolOverviewFacts } = await import(build.url.href);
+const { TOOL_LIST_SECTION_ID, toolCategoryListPath, toolOverviewFacts } = await import(build.url.href);
 after(() => build.cleanup());
 
 const labels = {
@@ -44,7 +44,7 @@ test("项目概述资料覆盖名称、简介、分类标签、统计和收录�
     labels,
     {
       categoryLabel: "Developer tools",
-      categoryHref: "/tools?category=Developer+tools",
+      categoryHref: "/tools/category/Developer%20tools",
       stars: "1,234",
       forks: "56",
       language: "TypeScript",
@@ -61,7 +61,7 @@ test("项目概述资料覆盖名称、简介、分类标签、统计和收录�
   assert.equal(byKey.name.wide, true);
   assert.equal(byKey.description.value, "Project description");
   assert.equal(byKey.category.value, "Developer tools");
-  assert.equal(byKey.category.href, "/tools?category=Developer+tools");
+  assert.equal(byKey.category.href, "/tools/category/Developer%20tools");
   assert.equal(byKey.tags.value, "tool · test");
   assert.equal(byKey.stars.value, "1,234");
   assert.equal(byKey.forks.value, "56");
@@ -125,4 +125,11 @@ test("仓库信息加载时仅预留待加载字段，不用假值占位", () =>
   for (const key of ["stars", "forks", "language", "license", "lastCommit"]) {
     assert.equal(byKey[key].value, "");
   }
+});
+
+test("分类入口链接带工具列表锚点，便于进入分类页后直接落在列表", () => {
+  assert.equal(TOOL_LIST_SECTION_ID, "tools-list");
+  assert.equal(toolCategoryListPath("Developer tools"), "/tools/category/Developer%20tools#tools-list");
+  assert.equal(toolCategoryListPath("__admin_featured__"), "/tools/category/featured#tools-list");
+  assert.equal(toolCategoryListPath("全部"), "/tools#tools-list");
 });

@@ -31,6 +31,35 @@ async function errorMessage(run) {
   }
 }
 
+test("feed XML numeric entities decode Emoji and drop invalid code points", async () => {
+  const originalFetch = globalThis.fetch;
+  const xml = `<?xml version="1.0"?><rss><channel><title>Rocket &#128640; &#x1F525;</title><item><guid>entity-1</guid><title>&#128640; &#x1F525; &#xD800; &#x110000; &#0; &#65;</title><link>https://example.com/item</link><description>Emoji &#128512; ok</description></item></channel></rss>`;
+  globalThis.fetch = async () =>
+    new Response(xml, { headers: { "content-type": "application/rss+xml" } });
+  try {
+    const parsed = await shared.fetchFeedPreview("https://example.com/feed.xml");
+    assert.equal(parsed.title, "Rocket 🚀 🔥");
+    assert.equal(parsed.items[0].title, "🚀 🔥 A");
+    assert.match(parsed.items[0].content, /😀/);
+    assert.ok(!parsed.items[0].title.includes("\uFFFD"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("feed XML entities are decoded once without double-decoding escaped entities", async () => {
+  const originalFetch = globalThis.fetch;
+  const xml = `<?xml version="1.0"?><rss><channel><title>Escaped</title><item><guid>entity-2</guid><title>&amp;#128640; &amp;lt;b&amp;gt; &amp;quot;x&amp;quot; &#128640;</title><link>https://example.com/item</link><description>Body</description></item></channel></rss>`;
+  globalThis.fetch = async () =>
+    new Response(xml, { headers: { "content-type": "application/rss+xml" } });
+  try {
+    const parsed = await shared.fetchFeedPreview("https://example.com/feed.xml");
+    assert.equal(parsed.items[0].title, "&#128640; &lt;b&gt; &quot;x&quot; 🚀");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("feed fetching enforces URL, redirect, size, type and timeout limits", async () => {
   const originalFetch = globalThis.fetch;
   let handler = async () =>

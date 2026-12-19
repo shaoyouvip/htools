@@ -63,6 +63,14 @@ test("content source validation accepts RSSHub routes without changing normal RS
     }).url,
     "https://example.com/feed.xml"
   );
+  assert.throws(
+    () =>
+      shared.validateContentSourcePayload({
+        url: "https://user:pass@example.com/feed.xml",
+        category: "News"
+      }),
+    /url must be a valid URL\./
+  );
 });
 
 test("RSSHub routes use the enabled default service and respect the service switch", async () => {

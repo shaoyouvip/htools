@@ -258,7 +258,7 @@ test("push pagination uses limit plus one without an unused total count", () => 
 
 test("push list reads stored push records with pagination and orphan-safe existence checks", () => {
   assert.match(listRouteSource, /listTelegramPushRecords/);
-  assert.match(listRouteSource, /limitParam === null \? undefined : Number\(limitParam\)/);
+  assert.match(listRouteSource, /readPageLimit\(url\.searchParams\.get\("limit"\), 30, 50\)/);
   assert.match(telegramSource, /const baseConditions: string\[\] = \["1 = 1"\]/);
   assert.doesNotMatch(telegramSource, /m\.message_id <> ''/);
   assert.match(telegramSource, /m\.resource_data/);

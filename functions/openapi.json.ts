@@ -21,8 +21,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
           parameters: [
             { name: "category", in: "query", schema: { type: "string" } },
             { name: "featured", in: "query", schema: { type: "string", enum: ["1"] } },
-            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
-            { name: "page", in: "query", schema: { type: "integer", minimum: 1 } }
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 50 } },
+            { name: "page", in: "query", schema: { type: "integer", minimum: 1 }, description: "Page number (clamped to 2001). Cannot be combined with cursor." },
+            { name: "cursor", in: "query", schema: { type: "string" }, description: "Opaque cursor from nextCursor. Recommended for stable pagination. Cannot be combined with page." }
           ],
           responses: {
             "200": { description: "Paginated tool list" }
@@ -76,7 +77,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
           parameters: [
             { name: "category", in: "query", schema: { type: "string" } },
             { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 50 } },
-            { name: "page", in: "query", schema: { type: "integer", minimum: 1 } }
+            { name: "page", in: "query", schema: { type: "integer", minimum: 1 }, description: "Page number (clamped to 2001). Cannot be combined with cursor." },
+            { name: "offset", in: "query", schema: { type: "integer", minimum: 0, maximum: 100000 }, description: "Zero-based offset. Cannot be combined with cursor." },
+            { name: "cursor", in: "query", schema: { type: "string" }, description: "Opaque cursor from nextCursor. Recommended for stable pagination. Cannot be combined with page or offset." }
           ],
           responses: {
             "200": { description: "Paginated article summaries" }

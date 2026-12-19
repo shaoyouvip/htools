@@ -1,6 +1,6 @@
 {
   "name": "htools",
-  "version": "1.0.38",
+  "version": "1.0.39",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,6 +15,8 @@
     "test:build": "node --test \"tests/build/*.test.mjs\"",
     "test:integration": "node --test \"tests/integration/*.test.mjs\"",
     "test:browser": "node scripts/browser-regression.mjs flows",
+    "test:responsive": "node tests/browser/responsive-regression.mjs",
+    "test:hydration": "node tests/browser/hydration-regression.mjs",
     "test:categories": "node tests/browser/public-category-fallback.mjs",
     "pages:deploy": "npm run build && wrangler pages deploy dist",
     "db:init:local": "wrangler d1 execute DB --local --config wrangler.local.toml --file db/schema.sql",

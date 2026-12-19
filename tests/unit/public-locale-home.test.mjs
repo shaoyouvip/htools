@@ -22,6 +22,33 @@ const utilityMenuSource = await readFile(
   new URL("../../src/components/UtilityMenuControls.tsx", import.meta.url),
   "utf8"
 );
+const categoryFiltersSource = await readFile(
+  new URL("../../src/components/BlogCategoryFilters.tsx", import.meta.url),
+  "utf8"
+);
+const zhMessagesSource = await readFile(
+  new URL("../../src/i18n/zh.ts", import.meta.url),
+  "utf8"
+);
+const enMessagesSource = await readFile(
+  new URL("../../src/i18n/en.ts", import.meta.url),
+  "utf8"
+);
+const submitPageSource = await readFile(
+  new URL("../../src/SubmitPage.tsx", import.meta.url),
+  "utf8"
+);
+
+test("首页 FAQ 与提交页说明跟随站点名称而不是写死 HTools", () => {
+  assert.match(appSource, /<h2>\{t\.home\.faqTitle\}<\/h2>/);
+  assert.match(appSource, /\{t\.home\.faqItems\(siteName\)\.map\(/);
+  assert.match(submitPageSource, /t\.submitPage\.guideIntroDescription\(siteName\)/);
+  assert.match(submitPageSource, /t\.submitPage\.guideReviewDescription\(siteName\)/);
+  for (const source of [zhMessagesSource, enMessagesSource]) {
+    assert.doesNotMatch(source, /"关于 HTools"|"About HTools"|"HTools 是什么？"|"What is HTools\?"/);
+    assert.doesNotMatch(source, /"HTools (?:通过|accepts|first checks)/);
+  }
+});
 
 test("homepage hero always resolves copy from the active locale", () => {
   assert.match(appSource, /getLocalizedHomeHeroContent\(siteSettings, locale, t\)/);
@@ -54,29 +81,142 @@ test("public tool cards and article views use the shared category fallback outsi
   assert.doesNotMatch(appSource, /function getToolDisplayTags/);
   assert.equal(
     (appSource.match(/fallbackCategory=\{tool\.category\}/g) ?? []).length,
-    2
+    0
   );
+  const toolMeta = appSource.slice(
+    appSource.indexOf("function ToolMeta("),
+    appSource.indexOf("function ToolGridCard(")
+  );
+  assert.match(toolMeta, /<CategoryIcon category=\{tool\.category\}/);
   assert.equal(
     (appSource.match(/fallbackCategory=\{article\.category\}/g) ?? []).length +
       (articleDetailSource.match(/fallbackCategory=\{article\.category\}/g) ?? []).length,
     2
   );
-  assert.doesNotMatch(appSource.slice(appSource.indexOf('function HomeHeader'), appSource.indexOf('function SectionTitle')), /<CompactTagRow/);
+  const articleCard = appSource.slice(
+    appSource.indexOf("function ArticleListItem"),
+    appSource.indexOf("function ArticleItemSkeleton")
+  );
+  assert.match(articleCard, /<CategoryIcon[\s\S]*?category=\{article\.category\}/);
+  assert.match(
+    articleCard,
+    /<CompactTagRow fallbackCategory=\{article\.category\} tags=\{article\.tags\} \/>/
+  );
+  const homePage = appSource.slice(
+    appSource.indexOf("function HomePage("),
+    appSource.indexOf("function ArticlesPage(")
+  );
+  assert.doesNotMatch(homePage, /<CompactTagRow/);
 });
 
 test("公开文章卡片骨架保留真实内容区并只显示通用细线", () => {
   const skeleton = appSource.slice(
-    appSource.indexOf("function ArticleItemSkeleton()"),
+    appSource.indexOf("function ArticleItemSkeleton("),
     appSource.indexOf("function AboutPage(")
   );
-  assert.match(skeleton, /className="article-item article-item-skeleton" aria-hidden="true"/);
-  for (const className of ["article-date", "tag-row-shell", "tag-row"]) {
+  assert.equal(
+    (skeleton.match(/className="article-item article-item-skeleton" aria-hidden="true"/g) ?? []).length,
+    2
+  );
+  for (const className of [
+    "article-card-foot",
+    "article-card-source-copy",
+    "article-date",
+    "tag-row-shell",
+    "tag-row"
+  ]) {
     assert.match(skeleton, new RegExp(`className="${className}"`));
   }
   assert.match(skeleton, /<h3><span className="skeleton-shimmer skeleton-line/);
-  assert.match(skeleton, /<p><span className="skeleton-shimmer skeleton-line/);
-  assert.doesNotMatch(skeleton, /SkeletonLayoutMask|CompactTagRow|Clock3|placeholder|<img|<button|<a\s/);
-  assert.equal((appSource.match(/<ArticleItemSkeleton\b/g) ?? []).length, 2);
+  assert.match(skeleton, /<p>[\s\S]*?<span className="skeleton-shimmer skeleton-line/);
+  assert.doesNotMatch(skeleton, /SkeletonLayoutMask|CompactTagRow|placeholder|<img|<button|<a\s/);
+  assert.equal((appSource.match(/<ArticleItemSkeleton\b/g) ?? []).length, 1);
+  assert.equal((appSource.match(/<ArticleBlogSkeleton\b/g) ?? []).length, 3);
+});
+
+test("文章页使用博客式卡片布局（英雄区 + 最新文章 + 三列卡片）", () => {
+  const page = appSource.slice(
+    appSource.indexOf("function ArticlesPage("),
+    appSource.indexOf("function readInitialArticleDetail(")
+  );
+  for (const className of [
+    "blog-hero",
+    "blog-latest",
+    "blog-latest-label",
+    "blog-all-head",
+    "blog-grid",
+    "blog-card",
+    "blog-card-title",
+    "blog-card-summary"
+  ]) {
+    assert.ok(page.includes(className), `ArticlesPage should use ${className}`);
+  }
+  assert.match(page, /<BlogCategoryFilters\b/);
+  assert.match(page, /<BlogMeta\b/);
+  assert.match(appSource.slice(appSource.indexOf("function BlogMeta("), appSource.indexOf("function ArticleBlogSkeleton(")), /className="blog-meta"/);
+  assert.match(page, /t\.articlesPage\.latestPost/);
+  assert.match(page, /t\.articlesPage\.allPosts/);
+});
+
+test("工具页使用与文章页一致的卡片布局（英雄区 + 精选工具 + 三列卡片）", () => {
+  const page = appSource.slice(
+    appSource.indexOf("function CategoryPage("),
+    appSource.indexOf("function BlogCover(")
+  );
+  for (const className of ["blog-hero", "blog-all-head", "blog-grid"]) {
+    assert.ok(page.includes(className), `CategoryPage should use ${className}`);
+  }
+  assert.match(page, /<ToolFeaturedCarousel\b/);
+  assert.match(page, /<ToolGridCard\b/);
+  assert.match(page, /<BlogCategoryFilters\b/);
+  assert.match(page, /<BlogPagination\b/);
+  assert.match(page, /t\.toolsPage\.allTools/);
+
+  const carousel = appSource.slice(
+    appSource.indexOf("function ToolFeaturedCarousel("),
+    appSource.indexOf("function CategoryPage(")
+  );
+  for (const className of [
+    "blog-latest",
+    "tools-featured-carousel",
+    "tools-featured-track",
+    "tools-featured-controls"
+  ]) {
+    assert.ok(carousel.includes(className), `ToolFeaturedCarousel should use ${className}`);
+  }
+  assert.match(carousel, /t\.toolsPage\.featuredTool/);
+  assert.match(carousel, /translateX/);
+
+  const card = appSource.slice(
+    appSource.indexOf("function ToolGridCard("),
+    appSource.indexOf("function ToolFeaturedCarousel(")
+  );
+  for (const className of ["blog-card", "blog-card-title", "blog-card-summary"]) {
+    assert.ok(card.includes(className), `ToolGridCard should use ${className}`);
+  }
+  assert.match(card, /<ToolCover\b/);
+  assert.match(card, /<ToolMeta\b/);
+  assert.match(card, /<ToolCardTags\b/);
+
+  const toolTags = appSource.slice(
+    appSource.indexOf("function ToolCardTags("),
+    appSource.indexOf("function ToolMeta(")
+  );
+  assert.match(toolTags, /className="tools-card-tags"/);
+  assert.match(toolTags, /className="tools-card-tag"/);
+  assert.match(toolTags, /ResizeObserver/);
+  assert.equal((appSource.match(/<ToolFeaturedCarousel\b/g) ?? []).length, 2);
+  assert.equal((appSource.match(/<ToolGridCard\b/g) ?? []).length, 2);
+});
+
+test("分类胶囊单行滚动并由箭头按钮切换方向（文章页与工具页共用）", () => {
+  assert.match(categoryFiltersSource, /className="blog-filters"/);
+  assert.match(categoryFiltersSource, /className="blog-filters-track"/);
+  assert.match(categoryFiltersSource, /className="blog-filter-arrow"/);
+  assert.match(categoryFiltersSource, /scrollBy\(/);
+  assert.match(categoryFiltersSource, /setDirection\("left"\)/);
+  assert.match(categoryFiltersSource, /setDirection\("right"\)/);
+  assert.equal((appSource.match(/<BlogCategoryFilters\b/g) ?? []).length, 2);
 });
 
 test("关于和法律页面的加载共用通用正文骨架", () => {
@@ -159,4 +299,19 @@ test("homepage and article detail synchronize one reusable JSON-LD script", () =
     appSource,
     /modifiedAt:[\s\S]*article\.updated_at/
   );
+});
+
+test("homepage directory preview wires search, developer avatars, cards and all-tools link", () => {
+  assert.match(appSource, /<div className="home-preview">/);
+  assert.doesNotMatch(appSource, /className="home-preview" aria-hidden/);
+  assert.match(appSource, /className="home-preview-search"[\s\S]*?type="button"/);
+  assert.match(appSource, /searchOpenRequest=\{previewSearchOpenRequest\}/);
+  assert.match(appSource, /if \(!searchOpenRequest\) return;[\s\S]*?openSearch\(\)/);
+  assert.match(appSource, /className="home-preview-main-link" href="\/tools#tools-list"/);
+  assert.match(appSource, /className="home-preview-card" href=\{toolPath\(tool\.id\)\}/);
+  assert.match(appSource, /getPublicToolRepo\(tool\.url\)/);
+  assert.match(appSource, /createToolSiteIconPath\(tool\.url\)/);
+  assert.match(appSource, /className=\{`home-preview-card-avatar\$\{showAvatar \? " has-image" : ""\}`\}/);
+  assert.match(appSource, /getCategoryLabel\("All", t\)[\s\S]*?previewCategories\.map/);
+  assert.doesNotMatch(appSource, /<a[^>]*className="home-preview-side-item"/);
 });

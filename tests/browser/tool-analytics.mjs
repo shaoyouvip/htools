@@ -86,10 +86,10 @@ try {
   await client.send("Page.addScriptToEvaluateOnNewDocument",{source:`if(location.origin===${JSON.stringify(origin)}) { localStorage.setItem('htools_token',${JSON.stringify(token)}); localStorage.setItem('htools_theme',new URLSearchParams(location.search).get('theme') || localStorage.getItem('htools_theme') || 'light'); localStorage.setItem('htools_locale',new URLSearchParams(location.search).get('lang') || localStorage.getItem('htools_locale') || 'zh'); }`});
   console.log("[通过] 单个临时 Edge 和隔离 D1 已启动，不访问日常预览");
   await navigate(client,origin+"/admin/analytics/tools");await visible(".tool-analytics .admin-empty-state");
-  await navigate(client,origin+"/"); await visible(".home-tool-card .tool-title-link");
-  assert.equal(await evaluate(client,"document.querySelector('.home-tool-card .tool-title-link').getAttribute('href')"),detail);
+  await navigate(client,origin+"/"); await visible(".home-tool-grid .blog-card-title");
+  assert.equal(await evaluate(client,"document.querySelector('.home-tool-grid .blog-card-title').getAttribute('href')"),detail);
   await tap(".search-trigger",false); await visible(".global-search-input-row input");
-  assert.ok(await evaluate(client,"!!document.querySelector('.global-search-no-recent')"),"没有已识别的公开访问时应显示真实空态");
+  assert.ok(await evaluate(client,"!!document.querySelector('.global-search-no-recent') && !document.querySelector('.global-search-result[href=\"/\"]')"),"没有已识别的公开访问时应显示真实空态，且最近访问不包含首页");
   await client.send("Input.insertText",{text:"工具"});
   await visible('.global-search-result[href="/submit"]');
   await pointAt('.global-search-result[href="/submit"]');
@@ -99,7 +99,7 @@ try {
   assert.deepEqual(await highlightedRows(),[["页面和功能","/submit"]],"鼠标移开后高亮不应跳回首条");
   assert.ok(await evaluate(client,"document.activeElement.matches('.global-search-input-row input')"),"悬停不能打断输入");
   await press("Enter","Enter",13); await until(()=>evaluate(client,"location.pathname==='/submit'"),"回车打开最后高亮的结果");
-  await navigate(client,origin+"/"); await visible(".home-tool-card .tool-title-link");
+  await navigate(client,origin+"/"); await visible(".home-tool-grid .blog-card-title");
   await tap(".search-trigger",false); await visible(".global-search-input-row input");
   await evaluate(client,"document.querySelector('.global-search-input-row input').focus()");
   await client.send("Input.insertText",{text:"Browser tool"});
@@ -126,7 +126,7 @@ try {
     await client.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:touch});
     await client.send("Emulation.setTouchEmulationEnabled",{enabled:touch,maxTouchPoints:1});
     const before=(await stats()).trend.at(-1);
-    await navigate(client,`${origin}/tools?lang=${lang}&theme=${theme}`);await visible(".tool-grid .tool-title-link");
+    await navigate(client,`${origin}/tools?lang=${lang}&theme=${theme}`);await visible(".blog-grid .blog-card-title");
     const controls=await readTopbarLayout();
     const expectedTrigger=touch?[42,42,"",""]:[230,38,lang==="zh"?"快速搜索...":"Quick search...",shortcut];
     assert.deepEqual(await readSearchTrigger(),expectedTrigger,"工具库应使用公共快速搜索入口");
@@ -154,12 +154,12 @@ try {
       assert.equal(languageSpacing.optionGap,4,"语言选项之间应与后台导航按钮保持 4px 间距");
       assert.equal(themeSpacing.optionGap,4,"主题选项之间应与后台导航按钮保持 4px 间距");
     }
-    assert.equal(await evaluate(client,"document.querySelector('.tool-grid .tool-title-link').getAttribute('href')"),detail);
-    await tap(touch?".tool-grid .tool-detail-entry":".tool-grid .tool-title-link",touch);
+    assert.equal(await evaluate(client,"document.querySelector('.blog-grid .blog-card-title').getAttribute('href')"),detail);
+    await tap(".blog-grid .blog-card-title",touch);
     await visible(".tool-detail-grid");assert.equal(await evaluate(client,"location.pathname"),detail);
     await visible(".home-topbar .topbar-search");
     assert.deepEqual(await readSearchTrigger(),expectedTrigger,"工具详情与工具库的搜索入口应一致");
-    assert.equal(await evaluate(client,"getComputedStyle(document.querySelector('.search-trigger-shortcut')).borderTopWidth"),"0px");
+    assert.equal(await evaluate(client,"getComputedStyle(document.querySelector('.search-trigger-shortcut')).borderTopWidth"),"1px");
     if(touch||width===2560) await tap(".topbar-search",touch);
     else await press("k","KeyK",75,mac?4:2);
     await visible(".global-search-input-row input");
@@ -173,6 +173,8 @@ try {
         hrefs:groups.flatMap(g=>[...g.querySelectorAll('a')].map(a=>a.getAttribute('href'))),
         esc:panel.querySelector('.global-search-close').textContent.trim(),
         keys:[...panel.querySelectorAll('kbd')].map(el=>el.textContent.trim()),
+        hints:[...panel.querySelectorAll('.global-search-hints kbd')].map(el=>el.textContent.trim()),
+        hintsVisible:!!panel.querySelector('.global-search-hints') && getComputedStyle(panel.querySelector('.global-search-hints')).display !== 'none',
         footer:!!panel.querySelector('footer'), overflow:panel.scrollWidth-panel.clientWidth };
     })()`);
     assert.deepEqual(palette.sections,lang==="zh"?["最近访问","搜索提示"]:["Recently visited","Search suggestions"]);
@@ -181,7 +183,15 @@ try {
     if(width===1366) assert.ok(palette.recentNotes["/articles"],"最近访问中的文章应保留简介");
     assert.match(palette.adminIcon,/log-in/,"后台入口应与登录按钮使用同一图标");
     assert.equal(new Set(palette.hrefs).size,palette.hrefs.length,"最近访问与搜索提示不得重复展示同一链接");
-    assert.equal(palette.esc,"Esc");assert.deepEqual(palette.keys,["Esc"]);assert.ok(!palette.footer && palette.overflow<=1);
+    assert.equal(palette.esc,"Esc");assert.deepEqual(palette.keys,["Esc","↑","↓","↵","Esc"]);
+    assert.deepEqual(palette.hints,["↑","↓","↵","Esc"],"键盘提示条应展示方向键导航、回车选择与 Esc 关闭");
+    assert.equal(palette.hintsVisible,!touch,"键盘提示条只在桌面端显示");
+    assert.ok(!palette.footer && palette.overflow<=1);
+    const firstHighlight=await highlightedRows();
+    await press("ArrowDown","ArrowDown",40);
+    await until(async()=>JSON.stringify(await highlightedRows())!==JSON.stringify(firstHighlight),"方向键下移高亮项");
+    await press("ArrowUp","ArrowUp",38);
+    await until(async()=>JSON.stringify(await highlightedRows())===JSON.stringify(firstHighlight),"方向键上移回到首项");
     if(width===1366) await screenshot("search-recent-descriptions-1366");
     if(width===1366){
       await pointAt('.global-search-section:last-child a[href="/about"]');await pointAt(".global-search-input-row input");
@@ -230,7 +240,7 @@ try {
     assert.equal(await evaluate(client,`document.querySelector(${JSON.stringify(target)}).href`),origin+"/robots.txt");
     await evaluate(client,`document.querySelector(${JSON.stringify(target)}).addEventListener('click',e=>e.preventDefault(),{once:true})`);
     await tap(target,touch);await until(async()=>(await stats()).trend.at(-1).official===before.official+1,"一次点击只计一次，复制不计数");
-    await tap(".tool-detail-back",touch);await visible(".tool-grid .tool-title-link");
+    await tap(".tool-detail-back",touch);await visible(".blog-grid .blog-card-title");
     await navigate(client,origin+"/admin/analytics/tools");await visible(".analytics-table a");
     for(const days of [30,90,7]){
       await tap(`.analytics-period-toggle button[data-days="${days}"]`,touch);
@@ -245,6 +255,6 @@ try {
   if(!process.argv.includes("--skip-github")) results.push(await checkPublicGitHub({client,origin,post,auth,state:github.state,tap,visible,until,screenshot}));
   assert.ok(responses.length>=8 && responses.every(status=>status===204));
 } catch(error){console.error(error);process.exitCode=1;} finally {
-  try {client?.close();await closeBrowser(browser);} finally {try {await stopIsolatedPagesDev(server?.child);} finally {await safeRemove(base,runtime);}}
+  try {client?.close();await closeBrowser(browser);} finally {try {await stopIsolatedPagesDev(server?.child);} finally {try {await safeRemove(base,runtime);} catch {}}}
   await writeFile(join(out,"report.json"),JSON.stringify({passed:!process.exitCode,results,responses},null,2));console.log("报告：",out);
 }

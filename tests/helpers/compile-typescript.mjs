@@ -30,7 +30,7 @@ async function compile(
   const source = transformSource(await readFile(sourceUrl, "utf8"));
   const replacements = { ...importReplacements };
 
-  for (const match of source.matchAll(/from\s+["']([^"']*\/(?:category-icon-settings|category-svg|BrandIcons|beijing-time|readme-document))["']/g)) {
+  for (const match of source.matchAll(/from\s+["']([^"']*\/(?:category-icon-settings|category-svg|BrandIcons|beijing-time|readme-document|github-repo|proxy-url))["']/g)) {
     const specifier = match[1];
     if (replacements[specifier]) continue;
     const isBrandIcon = specifier.endsWith("/BrandIcons");

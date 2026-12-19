@@ -46,9 +46,7 @@ const SITE_ICON_EXTENSION_TYPES: Record<string, string> = {
   png: "image/png",
   webp: "image/webp"
 };
-const DEFAULT_ABOUT_CONTENT = `# 关于我
-
-大家好，我是**周润发**（网名），也是 [blog.zrf.me](https://blog.zrf.me/) 的博主。
+const DEFAULT_ABOUT_CONTENT = `大家好，我是**周润发**（网名），也是 [blog.zrf.me](https://blog.zrf.me/) 的博主。
 
 一直以来我就一个爱好：作为一枚小白，致力于折腾并 **收录各种开源、好用的互联网项目** 。分享实用资源嘛，好用就完事了！
 
@@ -90,9 +88,7 @@ const DEFAULT_ABOUT_CONTENT = `# 关于我
 - [Github](https://github.com/shaoyouvip/htools)
 - [Telegram](https://d.zrf.me/tgq)
 ::`;
-const DEFAULT_ABOUT_CONTENT_EN = `# About Me
-
-Hi! I am an indie developer who built HTools after spending too much time looking for useful tools and projects.
+const DEFAULT_ABOUT_CONTENT_EN = `Hi! I am an indie developer who built HTools after spending too much time looking for useful tools and projects.
 
 You may have run into the same problem: a good idea is ready to go, but choosing frameworks, finding resources, and comparing services can take longer than expected. HTools keeps worthwhile projects in one place so they are easier to find again.
 
@@ -255,6 +251,25 @@ export function getAboutContentSettings(
   return {
     zh: configured?.zh?.trim() || DEFAULT_ABOUT_CONTENT,
     en: configured?.en?.trim() || DEFAULT_ABOUT_CONTENT_EN
+  };
+}
+
+export function splitMarkdownHero(content: string): { title: string; body: string } {
+  const normalized = content.replace(/\r\n/g, "\n").trim();
+  const match = normalized.match(/^#\s+(.+?)\s*(?:\n+|$)/);
+
+  if (!match) {
+    return { title: "", body: normalized };
+  }
+
+  const title = match[1]
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`)/g, "")
+    .trim();
+
+  return {
+    title,
+    body: normalized.slice(match[0].length).trim()
   };
 }
 

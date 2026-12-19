@@ -7,7 +7,7 @@ import {
   updateTelegramMessage,
   writeTelegramErrorResponse
 } from "../../../../_telegram";
-import { json, requireAdmin, type Env } from "../../../../_shared";
+import { json, readJsonObject, requireAdmin, type Env } from "../../../../_shared";
 
 type TelegramPayload = {
   bodyMarkdown?: unknown;
@@ -56,7 +56,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, params }
 
   try {
     const context = readRequestContext(request, params);
-    const payload = (await request.json()) as TelegramPayload;
+    const payload = await readJsonObject(request) as TelegramPayload;
     return json({
       message: await sendTelegramMessage(
         env,
@@ -77,7 +77,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
 
   try {
     const context = readRequestContext(request, params);
-    const payload = (await request.json()) as TelegramPayload;
+    const payload = await readJsonObject(request) as TelegramPayload;
     return json({
       message: await updateTelegramMessage(
         env,
@@ -98,7 +98,7 @@ export const onRequestPatch: PagesFunction<Env> = async ({ request, env, params 
 
   try {
     const context = readRequestContext(request, params);
-    const payload = (await request.json()) as TelegramPayload;
+    const payload = await readJsonObject(request) as TelegramPayload;
     return json({
       message: await saveTelegramMessage(
         env,

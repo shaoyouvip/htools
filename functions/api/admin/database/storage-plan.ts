@@ -1,6 +1,6 @@
 import {
-  InvalidRequestError,
   json,
+  readJsonObject,
   requireAdmin,
   saveDatabaseStoragePlan,
   writeErrorResponse,
@@ -12,19 +12,8 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    let payload: unknown;
-    try {
-      payload = await request.json();
-    } catch {
-      throw new InvalidRequestError("Request body must be valid JSON.");
-    }
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new InvalidRequestError("Request body must be a JSON object.");
-    }
-    const plan = await saveDatabaseStoragePlan(
-      env,
-      (payload as { plan?: unknown }).plan
-    );
+    const payload = await readJsonObject(request);
+    const plan = await saveDatabaseStoragePlan(env, payload.plan);
     return json({ plan }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return writeErrorResponse(error, "Unable to save the database storage plan.");

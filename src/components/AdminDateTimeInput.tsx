@@ -143,12 +143,21 @@ export function AdminDateTimeInput({
     close();
     if (getLastInputModality() === "keyboard") triggerRef.current?.focus({ preventScroll: true });
   }
-  const isInside = useCallback(
-    (event: Event) =>
+  const isInside = useCallback((event: Event) => {
+    if (
       isEventInsideElement(event, fieldRef.current) ||
-      isEventInsideElement(event, panelRef.current),
-    []
-  );
+      isEventInsideElement(event, panelRef.current)
+    ) {
+      return true;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    const popover = target?.closest(".admin-select-popover");
+    const panel = panelRef.current;
+    if (!popover || !panel || !popover.id) return false;
+    return Array.from(panel.querySelectorAll("[aria-controls]")).some(
+      (trigger) => trigger.getAttribute("aria-controls") === popover.id
+    );
+  }, []);
   useOutsideInteractionDismiss({ active: open, isInside, onDismiss: close });
 
   useLayoutEffect(() => {

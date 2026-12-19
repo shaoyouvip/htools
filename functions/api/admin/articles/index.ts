@@ -10,6 +10,8 @@ import {
   isFtsSearchUnavailable,
   json,
   jsonError,
+  readJsonObject,
+  readPageLimit,
   requireAdmin,
   decodeCursorPayload,
   encodeCursor,
@@ -46,7 +48,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const query = (url.searchParams.get("q") ?? "").trim().slice(0, MAX_SEARCH_LENGTH);
     const sort: ArticleSortMode =
       url.searchParams.get("sort") === "oldest" ? "oldest" : "latest";
-    const limit = readPageInteger(url.searchParams.get("limit"));
+    const limit = readPageLimit(
+      url.searchParams.get("limit"),
+      DEFAULT_PAGE_LIMIT,
+      MAX_PAGE_LIMIT
+    );
     const cursor = parseCursor(url.searchParams.get("cursor"), sort);
     const terms = query ? createSearchTerms(query) : null;
     try {
@@ -200,13 +206,6 @@ async function loadAdminArticlePage(
   };
 }
 
-function readPageInteger(value: string | null) {
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed)
-    ? Math.min(MAX_PAGE_LIMIT, Math.max(1, parsed))
-    : DEFAULT_PAGE_LIMIT;
-}
-
 function parseCursor(value: string | null, sort: ArticleSortMode) {
   const parsed = decodeCursorPayload<Partial<AdminArticleCursor>>(value);
   if (!parsed) return null;
@@ -232,7 +231,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   try {
     const db = await getDatabase(env);
-    const payload = validateArticlePayload((await request.json()) as object);
+    const payload = validateArticlePayload(await readJsonObject(request));
     const id = createArticleId();
     const slug = await createUniqueArticleSlug(db, payload.slug);
     const now = new Date().toISOString();

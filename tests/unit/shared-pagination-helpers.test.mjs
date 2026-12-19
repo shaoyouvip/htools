@@ -29,7 +29,8 @@ test("readPageNumber 限制页码范围并回退到第一页", () => {
   assert.equal(shared.readPageNumber("abc"), 1);
   assert.equal(shared.readPageNumber("0"), 1);
   assert.equal(shared.readPageNumber("3"), 3);
-  assert.equal(shared.readPageNumber("20000"), 10000);
+  assert.equal(shared.readPageNumber("2001"), 2001);
+  assert.equal(shared.readPageNumber("20000"), 2001);
 });
 
 test("encodeCursor 与 decodeCursorPayload 往返保留游标字段", () => {

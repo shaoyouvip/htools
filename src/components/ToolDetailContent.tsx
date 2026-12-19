@@ -8,12 +8,13 @@ import { beijingDay } from "../../shared/beijing-time";
 import { loadPublicToolRepo, readCachedPublicToolRepo } from "../github-metadata";
 import ToolReadme from "./ToolReadme";
 import ToolReleases from "./ToolReleases";
-import { toolCategoryPath, toolLinks, toolOverviewFacts, toolPath, type RelatedToolSummary, type ToolClick, type ToolOverviewFactKey } from "../../shared/tool-detail";
+import { toolCategoryListPath, toolLinks, toolOverviewFacts, toolPath, type RelatedToolSummary, type ToolClick, type ToolOverviewFactKey } from "../../shared/tool-detail";
 import type { GitHubToolMetadata, ProxySettings, Tool } from "../types";
 import { createToolPreviewSource, getCategoryLabel, getPublicToolRepo, getToolInitials, githubOwnerAvatar } from "../tool-helpers";
 import { proxifyUrl } from "../proxy";
 import { useToolAnalytics } from "../useToolAnalytics";
 import { copyTextToClipboard } from "../clipboard";
+import { rememberRecentDestination } from "../search-recent";
 import { useToast } from "../toast-context";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,7 +34,9 @@ function isProxy(value: unknown): value is ProxySettings {
 function isRelatedTool(value: unknown): value is RelatedToolSummary {
   return isRecord(value) && typeof value.id === "string" && typeof value.name === "string" && typeof value.description === "string";
 }
-function readDetail(): { tool: Tool | null; proxy?: ProxySettings; status: number; created?: string; updated?: string; relatedTools: RelatedToolSummary[] } {
+export type ToolDetailInitialData = { tool: Tool | null; proxy?: ProxySettings; status: number; created?: string; updated?: string; relatedTools: RelatedToolSummary[] };
+
+function readDetail(): ToolDetailInitialData {
   try {
     const data: unknown = JSON.parse(document.getElementById("tool-detail-data")?.textContent || "null");
     if (isRecord(data)) {
@@ -51,10 +54,7 @@ function readDetail(): { tool: Tool | null; proxy?: ProxySettings; status: numbe
 
 function usePublicRepoInfo(toolId?: string, enabled?: boolean) {
   const key = enabled && toolId ? toolId : "";
-  const [result, setResult] = useState<{ key: string; metadata: GitHubToolMetadata | null } | null>(() => {
-    const cached = key ? readCachedPublicToolRepo(key) : null;
-    return cached ? { key, metadata: cached } : null;
-  });
+  const [result, setResult] = useState<{ key: string; metadata: GitHubToolMetadata | null } | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     if (!key) return;
@@ -78,8 +78,8 @@ function usePublicRepoInfo(toolId?: string, enabled?: boolean) {
 
 const linkIcons = { github_click: Github, official_click: Globe, demo_click: Monitor };
 
-export default function ToolDetailContent({ locale, t }: { locale: Locale; t: Messages }) {
-  const [{ tool, proxy, status, created, updated, relatedTools }] = useState(readDetail);
+export default function ToolDetailContent({ backHref = "/tools", initialDetail, locale, t }: { backHref?: string; initialDetail?: ToolDetailInitialData; locale: Locale; t: Messages }) {
+  const [{ tool, proxy, status, created, updated, relatedTools }] = useState(() => initialDetail ?? readDetail());
   const record = useToolAnalytics(tool?.id), notify = useToast();
   const [imageFailed, setImageFailed] = useState(false);
   const links = tool ? toolLinks(tool) : [];
@@ -87,14 +87,23 @@ export default function ToolDetailContent({ locale, t }: { locale: Locale; t: Me
   const info = usePublicRepoInfo(tool?.id, Boolean(repository));
   const [failedAvatar, setFailedAvatar] = useState("");
   const [tab, setTab] = useState<"overview" | "readme" | null>(null);
+  useEffect(() => {
+    if (!tool) return;
+    rememberRecentDestination({
+      href: toolPath(tool.id),
+      label: tool.name,
+      description: tool.description,
+      kind: "tool"
+    });
+  }, [tool]);
   const text = toolDetailText[locale];
   if (!tool) return <main className="tool-detail-wrap tool-detail-error"><div className="tool-detail-frame">
-    <a className="ghost-button tool-detail-back" href="/tools"><ArrowLeft size={15} />{text.back}</a>
+    <a className="ghost-button tool-detail-back" href={backHref}><ArrowLeft size={15} />{text.back}</a>
     <h1>{status === 404 ? text.missing : text.unavailable}</h1>
     {status !== 404 && <button type="button" className="ghost-button" onClick={() => location.reload()}>{text.retry}</button>}
   </div></main>;
 
-  const category = getCategoryLabel(tool.category, t), categoryHref = toolCategoryPath(tool.category);
+  const category = getCategoryLabel(tool.category, t), categoryHref = toolCategoryListPath(tool.category);
   const avatarUrl = (info.metadata && githubOwnerAvatar(info.metadata.owner)) || repository?.avatar || "";
   const avatar = proxy ? proxifyUrl(avatarUrl, proxy, { resourceType: "image" }) : avatarUrl;
   const { metadata } = info;
@@ -120,7 +129,8 @@ export default function ToolDetailContent({ locale, t }: { locale: Locale; t: Me
     language, license, lastCommit: repository ? lastCommitDate : "",
     created: created || "", updated: updated || ""
   }, pendingOverviewKeys);
-  const canonical = new URL(toolPath(tool.id), location.origin).href;
+  const origin = typeof location !== "undefined" ? location.origin : "https://htools.local";
+  const canonical = new URL(toolPath(tool.id), origin).href;
   const outbound = (link: { event: ToolClick; url: string }) => ({
     href: proxy ? proxifyUrl(link.url, proxy) : link.url, target: "_blank", rel: "noreferrer",
     onClick: () => record(link.event), onAuxClick: (e: MouseEvent<HTMLAnchorElement>) => { if (e.button === 1) record(link.event); }
@@ -133,7 +143,7 @@ export default function ToolDetailContent({ locale, t }: { locale: Locale; t: Me
   return <main className="tool-detail-wrap">
     <header className="tool-detail-hero"><div className="tool-detail-frame">
       <nav className="tool-detail-crumb" aria-label={text.detail}>
-        <a className="ghost-button tool-detail-back" href="/tools"><ArrowLeft size={15} />{text.back}</a>
+        <a className="ghost-button tool-detail-back" href={backHref}><ArrowLeft size={15} />{text.back}</a>
         <span className="tool-detail-trail"><a href={categoryHref}>{category}</a><ChevronRight size={13} /><strong aria-current="page">{tool.name}</strong></span>
       </nav>
       <div className="tool-detail-heading">
@@ -203,7 +213,7 @@ export default function ToolDetailContent({ locale, t }: { locale: Locale; t: Me
       </section>}
       <aside className="tool-detail-side">
         <section className="tool-detail-panel"><h2><Tag size={18}/>{text.classification}</h2>
-          <p className="tool-detail-taxonomy"><a href={categoryHref}>{category}</a></p>
+          <p className="tool-detail-taxonomy"><a href={categoryHref}><Layers size={14} />{category}</a></p>
           {tool.tags.length > 0 && <ul className="tool-detail-topics">{tool.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
         </section>
         {(created || updated) && <section className="tool-detail-panel"><h2><Clock3 size={18}/>{text.timeline}</h2>

@@ -254,7 +254,11 @@ try {
     try {
       await stopIsolatedPagesDev(server?.child);
     } finally {
-      await safeRemove(base, runtime);
+      try {
+        await safeRemove(base, runtime);
+      } catch {
+        /* 沙箱可能拦截批量删除，运行目录保留在 tmp。 */
+      }
     }
   }
 }

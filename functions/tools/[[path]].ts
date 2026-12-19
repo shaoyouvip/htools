@@ -1,8 +1,15 @@
-import { getDatabase, getProxySettings, toolFromRow, type Env, type ToolRow } from "../_shared";
+import {
+  getDatabase,
+  getProxySettings,
+  getSiteSettings,
+  toolFromRow,
+  type Env,
+  type ToolRow
+} from "../_shared";
 import { beijingMinute } from "../../shared/beijing-time";
 import { translations } from "../../src/i18n";
-import { getCategoryLabel, getPublicToolRepo, getToolInitials } from "../../src/tool-helpers";
-import { loadPublicSiteIdentity, parsePublicDate } from "../_public-discovery";
+import { getCategoryLabel } from "../../src/tool-helpers";
+import { parsePublicDate } from "../_public-discovery";
 import {
   appendVaryHeader,
   markdownResponse,
@@ -10,9 +17,23 @@ import {
   renderToolDetailMarkdown,
   renderToolsListMarkdown
 } from "../_agent-markdown";
-import { toolCategoryPath, toolLinks, toolOverviewFacts, toolPath, type RelatedToolSummary, type ToolOverviewFactKey } from "../../shared/tool-detail";
+import { toolCategoryPath, toolLinks, toolPath, type RelatedToolSummary } from "../../shared/tool-detail";
 import { toolDetailText } from "../../src/i18n/tool-detail";
-import { proxifyUrl } from "../../src/proxy";
+import { DEFAULT_SITE_SETTINGS, getSiteDisplayName } from "../../src/site-helpers";
+import type { ProxySettings } from "../../src/types";
+import { renderToolDetailPage, resolveDetailLocale } from "../_detail-ssr";
+import {
+  loadToolsListBootstrap,
+  renderToolsListPage,
+  TOOLS_LIST_TAG_FIT_SCRIPT
+} from "../_list-ssr";
+
+const DEFAULT_PROXY_SETTINGS: ProxySettings = {
+  enabled: false,
+  baseUrl: "",
+  mode: "prefix",
+  scope: "all"
+};
 
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const scriptData = (data: unknown) => JSON.stringify(data).replace(/</g, "\\u003c");
@@ -28,50 +49,112 @@ export const onRequest: PagesFunction<Env> = async context => {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
   if (!["GET", "HEAD"].includes(request.method)) return context.next();
-  if (path === "/tools") {
+  const isToolsListPath =
+    path === "/tools" ||
+    /^\/tools\/page\/\d+$/.test(path) ||
+    /^\/tools\/category\/[^/]+(?:\/page\/\d+)?$/.test(path);
+  if (isToolsListPath) {
     if (prefersMarkdown(request)) {
-      const markdown = await renderToolsListMarkdown(request, env);
-      return markdownResponse(request, markdown, { canonical: new URL("/tools", url.origin).href });
+      let categoryOverride: string | undefined;
+      const categoryMatch = /^\/tools\/category\/([^/]+)/.exec(path);
+      if (categoryMatch) {
+        try {
+          categoryOverride = decodeURIComponent(categoryMatch[1]);
+        } catch {
+          /* 无效分类编码按全部处理。 */
+        }
+      }
+      const markdown = await renderToolsListMarkdown(request, env, categoryOverride);
+      return markdownResponse(request, markdown, { canonical: new URL(path, url.origin).href });
     }
-    const response = await context.next();
-    const nextHeaders = new Headers(response.headers);
-    appendVaryHeader(nextHeaders, "Accept");
-    return new Response(response.body, {
-      headers: nextHeaders,
-      status: response.status,
-      statusText: response.statusText
+    const locale = resolveDetailLocale(request, url);
+    const [siteSettings, proxy, bootstrap] = await Promise.all([
+      getSiteSettings(env).catch(() => DEFAULT_SITE_SETTINGS),
+      getProxySettings(env).catch(() => DEFAULT_PROXY_SETTINGS),
+      loadToolsListBootstrap({ env, pathname: path, request }).catch(() => null)
+    ]);
+    if (!bootstrap) {
+      const response = await context.next();
+      const nextHeaders = new Headers(response.headers);
+      appendVaryHeader(nextHeaders, "Accept");
+      return new Response(response.body, {
+        headers: nextHeaders,
+        status: response.status,
+        statusText: response.statusText
+      });
+    }
+    const { html, preloads } = renderToolsListPage({
+      bootstrap,
+      locale,
+      proxySettings: proxy,
+      siteSettings
+    });
+    const asset = await env.ASSETS.fetch(new URL("/index.html", request.url));
+    if (!asset.ok) {
+      return new Response(null, {
+        status: 503,
+        headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" }
+      });
+    }
+    const transformed = new HTMLRewriter()
+      .on("html", {
+        element: (e) => {
+          e.setAttribute("lang", locale === "zh" ? "zh-CN" : "en");
+          e.setAttribute("data-ssr-list", "true");
+        }
+      })
+      .on("head", {
+        element: (e) => {
+          e.append(
+            `${preloads}<script type="application/json" id="page-bootstrap-data">${scriptData({ locale, siteSettings, proxySettings: proxy, toolsList: bootstrap })}</script><script>${TOOLS_LIST_TAG_FIT_SCRIPT}</script>`,
+            { html: true }
+          );
+        }
+      })
+      .on("#root", {
+        element: (e) => {
+          e.setAttribute("data-ssr-fallback", "true");
+          e.setInnerContent(html, { html: true });
+        }
+      })
+      .transform(asset);
+    const headers = new Headers({
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Vary: "Accept"
+    });
+    if (request.method === "HEAD") await transformed.body?.cancel();
+    return new Response(request.method === "HEAD" ? null : transformed.body, {
+      status: 200,
+      headers
     });
   }
   const raw = /^\/tools\/([^/]+)$/.exec(path)?.[1];
   let id = "";
   try { id = raw ? decodeURIComponent(raw) : ""; } catch { /* 无效路径按未找到处理。 */ }
-  const locale = url.searchParams.get("lang")?.toLowerCase() === "en" ? "en" : "zh";
+  const locale = resolveDetailLocale(request, url);
   const text = toolDetailText[locale];
   let status = 404;
   let row: ToolRow | null = null;
   let relatedTools: RelatedToolSummary[] = [];
-  let site = "HTools";
-  let proxy: Awaited<ReturnType<typeof getProxySettings>> | undefined;
+  const settingsPromise = getSiteSettings(env).catch(() => DEFAULT_SITE_SETTINGS);
+  const proxyPromise = getProxySettings(env).catch(() => DEFAULT_PROXY_SETTINGS);
   if (id && id.length <= 256 && !id.includes("/")) {
     try {
       const db = await getDatabase(env);
       row = await db.prepare("SELECT * FROM tools WHERE id = ?").bind(id).first<ToolRow>();
       if (row) {
-        const [identity, settings, relatedResult] = await Promise.all([
-          loadPublicSiteIdentity(env),
-          getProxySettings(env),
-          db
-            .prepare("SELECT id, name, description FROM tools WHERE category = ? AND id != ? ORDER BY created_at DESC, id DESC LIMIT 6")
-            .bind(row.category, row.id)
-            .all<RelatedToolSummary>()
-        ]);
-        site = identity.name;
-        proxy = settings;
+        const relatedResult = await db
+          .prepare("SELECT id, name, description FROM tools WHERE category = ? AND id != ? ORDER BY created_at DESC, id DESC LIMIT 6")
+          .bind(row.category, row.id)
+          .all<RelatedToolSummary>();
         relatedTools = relatedResult.results ?? [];
         status = 200;
       }
     } catch { row = null; relatedTools = []; status = 503; }
   }
+  const [siteSettings, proxy] = await Promise.all([settingsPromise, proxyPromise]);
+  const site = getSiteDisplayName(siteSettings);
   const tool = row ? toolFromRow(row) : null;
   const title = `${tool?.name ?? (status === 404 ? text.missing : text.unavailable)} · ${site}`;
   const desc = tool?.description || title;
@@ -109,51 +192,37 @@ export const onRequest: PagesFunction<Env> = async context => {
     ]
   } : null;
   const head = tool ? `<link rel="canonical" href="${escape(canonical)}"><meta property="og:type" content="website"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(desc)}"><meta property="og:url" content="${escape(canonical)}"><meta property="og:image" content="${escape(image)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escape(title)}"><meta name="twitter:description" content="${escape(desc)}"><meta name="twitter:image" content="${escape(image)}"><script type="application/ld+json">${scriptData({ "@context": "https://schema.org", "@type": "SoftwareApplication", name: tool.name, description: desc, url: canonical, applicationCategory: tool.category, image, sameAs: links.filter(x => x.event !== "demo_click").map(x => x.url) })}</script><script type="application/ld+json">${scriptData(breadcrumbData)}</script>` : "";
-  const back = `<a class="ghost-button tool-detail-back" href="/tools">← ${text.back}</a>`;
-  const linkHref = (href: string) => escape(proxy ? proxifyUrl(href, proxy) : href);
-  const repository = getPublicToolRepo(links.find(x => x.event === "github_click")?.url);
-  const avatar = repository && (proxy ? proxifyUrl(repository.avatar, proxy, { resourceType: "image" }) : repository.avatar);
-  const category = escape(categoryLabel);
-  const categoryAnchor = tool ? `<a href="${escape(toolCategoryPath(tool.category))}">${category}</a>` : "";
-  const pendingOverviewKeys: ToolOverviewFactKey[] = repository ? ["stars", "forks", "language", "license", "lastCommit"] : [];
-  const overviewFacts = tool ? toolOverviewFacts(tool, {
-    name: text.name, summary: text.summary, category: text.category, tags: text.tags,
-    stars: text.stars, forks: text.forks, language: text.language, license: text.license,
-    lastCommit: text.lastCommit, created: text.created, updated: text.updated
-  }, {
-    categoryLabel, categoryHref: toolCategoryPath(tool.category),
-    stars: "", forks: "", language: tool.githubLanguage, license: tool.githubLicense, lastCommit: "",
-    created, updated
-  }, pendingOverviewKeys) : [];
-  const overviewFactsHtml = overviewFacts.map(fact => {
-    const value = pendingOverviewKeys.includes(fact.key) && !fact.value
-      ? "—"
-      : fact.href ? `<a href="${linkHref(fact.href)}">${escape(fact.value)}</a>` : escape(fact.value);
-    return `<div class="tool-overview-fact is-${fact.key}${fact.wide ? " is-wide" : ""}" data-fact="${fact.key}"><dt>${escape(fact.label)}</dt><dd>${value}</dd></div>`;
-  }).join("");
-  const relatedHtml = relatedTools.length ? `<section class="tool-related-section"><h2>${text.related}</h2><div class="tool-related-grid">${relatedTools.map(item => `<a class="tool-related-card" href="${escape(toolPath(item.id))}"><span class="tool-related-head"><strong>${escape(item.name)}</strong>↗</span><p>${escape(item.description)}</p></a>`).join("")}</div></section>` : "";
-  const html = tool ? `<main class="tool-detail-wrap">
-    <header class="tool-detail-hero"><div class="tool-detail-frame">
-      <nav class="tool-detail-crumb" aria-label="${text.detail}">${back}<span class="tool-detail-trail">${categoryAnchor} / <strong aria-current="page">${escape(tool.name)}</strong></span></nav>
-      <div class="tool-detail-heading"><div class="tool-detail-badges"><span>${repository ? text.repository : text.website}</span>${categoryAnchor}</div>
-        <div class="tool-detail-title"><span class="tool-detail-mark" aria-hidden="true">${escape(getToolInitials(tool.name))}${avatar ? `<img src="${escape(avatar)}" alt="" referrerpolicy="no-referrer" decoding="async">` : ""}</span><h1>${escape(tool.name)}</h1></div>
-        <p class="tool-detail-description">${escape(desc)}</p></div>
-      <div class="tool-detail-strip">${(repository ? [[text.stars,"—"],[text.forks,"—"],[text.language,tool.githubLanguage || "—"],[text.license,tool.githubLicense || "—"],[text.lastCommit,"—"]] : [[text.language,tool.githubLanguage],[text.license,tool.githubLicense],[text.updated,updated.slice(0,10)]]).filter(([,v]) => v).map(([k,v]) => `<span><small>${k}</small><b>${escape(v)}</b></span>`).join("")}</div>
-      <nav class="tool-detail-actions">${links.map((x,i) => `<a class="${i ? "ghost-button" : "primary-button"}" href="${linkHref(x.url)}" rel="noreferrer">${text[x.event]} ↗</a>`).join("")}</nav>
-    </div></header>
-    <div class="tool-detail-band"><div class="tool-detail-frame"><div class="tool-detail-grid">
-      <section class="tool-detail-panel tool-detail-resources"><h2>${text.resources}</h2><dl class="tool-overview-facts"${repository ? ' aria-busy="true"' : ""}>${overviewFactsHtml}</dl>${repository ? `<p class="tool-overview-loading visually-hidden" role="status">${text.repoLoading}</p>` : ""}${links.length ? `<div class="tool-resource-list">${links.map(x => `<a class="tool-resource-row" href="${linkHref(x.url)}" rel="noreferrer"><span class="tool-resource-caption"><strong>${text.destinations[x.event]}</strong><small>${escape(new URL(x.url).host)}</small></span>↗</a>`).join("")}</div>` : ""}</section>
-      <aside class="tool-detail-side"><section class="tool-detail-panel"><h2>${text.classification}</h2><p class="tool-detail-taxonomy">${categoryAnchor}</p><ul class="tool-detail-topics">${tool.tags.map(tag => `<li>${escape(tag)}</li>`).join("")}</ul></section>
-      ${updated || created ? `<section class="tool-detail-panel"><h2>${text.timeline}</h2><dl class="tool-detail-timeline">${[[text.updated,updated],[text.created,created]].filter(([,v]) => v).map(([k,v]) => `<div><dt>${k}</dt><dd>${escape(v)}</dd></div>`).join("")}</dl><small class="tool-detail-zone">${text.zone}</small></section>` : ""}</aside>
-    </div>${relatedHtml}</div></div></main>` : `<main class="tool-detail-wrap tool-detail-error"><div class="tool-detail-frame">${back}<h1>${status === 404 ? text.missing : text.unavailable}</h1></div></main>`;
+  let backHref = "/tools";
+  try {
+    const refererUrl = new URL(request.headers.get("Referer") || "");
+    const refererPath = refererUrl.pathname.replace(/\/+$/, "") || "/";
+    if (
+      refererUrl.origin === url.origin &&
+      (refererPath === "/tools" ||
+        /^\/tools\/page\/\d+$/.test(refererPath) ||
+        /^\/tools\/category\/[^/]+(?:\/page\/\d+)?$/.test(refererPath))
+    ) {
+      backHref = refererPath;
+    }
+  } catch {
+    /* 无效来源按工具首页处理。 */
+  }
+  const detail = { tool, status, proxy, created, updated, relatedTools };
+  const { html, preloads } = renderToolDetailPage({
+    backHref,
+    detail,
+    locale,
+    proxySettings: proxy,
+    siteSettings
+  });
   const asset = await env.ASSETS.fetch(new URL("/index.html", request.url));
   if (!asset.ok) return new Response(null, { status: 503, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
   const transformed = new HTMLRewriter()
-    .on("html", { element: e => { e.setAttribute("lang", locale === "zh" ? "zh-CN" : "en"); } })
+    .on("html", { element: e => { e.setAttribute("lang", locale === "zh" ? "zh-CN" : "en"); e.setAttribute("data-ssr-tool", "true"); } })
     .on("title", { element: e => { e.setInnerContent(title); } })
     .on('meta[name="description"]', { element: e => { e.setAttribute("content", desc); } })
     .on('meta[name="robots"]', { element: e => { e.setAttribute("content", tool ? "index,follow" : "noindex,nofollow"); } })
-    .on("head", { element: e => { e.append(`${head}<script type="application/json" id="tool-detail-data">${scriptData({ tool, status, proxy, created, updated, relatedTools })}</script>`, { html: true }); } })
+    .on("head", { element: e => { e.append(`${preloads}<script type="application/json" id="page-bootstrap-data">${scriptData({ locale, siteSettings, proxySettings: proxy })}</script>${head}<script type="application/json" id="tool-detail-data">${scriptData({ ...detail, backHref })}</script>`, { html: true }); } })
     .on("#root", { element: e => { e.setAttribute("data-ssr-fallback", "true"); e.setInnerContent(html, { html: true }); } }).transform(asset);
   const headers = new Headers({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache", Vary: "Accept" });
   if (!tool) { headers.set("X-Robots-Tag", "noindex, nofollow"); headers.set("Cache-Control", "no-store"); }

@@ -9,7 +9,7 @@ import { CategoryIcon } from "./components/CategoryIcon";
 import { AdminCategoryIconDialog } from "./components/AdminCategoryIconDialog";
 import { AdminSelect } from "./components/AdminSelect";
 import { translations, type Locale, type Messages } from "./i18n";
-import { normalizeProxyBaseUrl, normalizeProxyMode, normalizeProxyScope, proxifyUrl } from "./proxy";
+import { normalizeProxyBaseUrl, normalizeProxyMode, normalizeProxyScope, proxifyUrl, toSafeExternalHref } from "./proxy";
 import { ADMIN_AI_MODEL_HINTS, ADMIN_AI_MODEL_LABELS, ADMIN_AI_MODELS, type AdminAiSettings, type AdminCategoryAction, type AdminCategoryScope, type AdminCategorySettings, type Article, type ArticleInput, type ArticleSummary, type ContentItemSummary, type ContentSource, type ContentSourceInput, type ContentSyncResponse, type FeedPreview, type FooterSettings, type HomeHeroContent, type LinkCheckResult, type ProxySettings, type HtoolsBackup, type SiteSettings, type SourceSettings, type TelegramMessage, type TelegramPushRecord, type TelegramResourceType, type TelegramSettings, type Tool, type ToolImportMode, type ToolInput, type UmamiSettings } from "./types";
 import { DEFAULT_FOOTER_SETTINGS, DEFAULT_HOME_HERO_SETTINGS, DEFAULT_SITE_SETTINGS, formatFooterJson, getEditableSiteSettings, getFooterFormValues, getHomeHeroSettings, getLocalizedErrorMessage, getSiteDisplayName, getSiteFooterSettings, getSourceErrorMessage, isSiteIconDataUrl, readSiteIconFile } from "./site-helpers";
 import {
@@ -7410,7 +7410,7 @@ function ContentItemActions({
 }) {
   const actions = useAdminCardActionMenu(menuKey);
   const displayTitle = getArticleDisplayTitle(item);
-  const originalHref = proxifyUrl(item.url, proxySettings);
+  const originalHref = toSafeExternalHref(proxifyUrl(item.url, proxySettings));
 
   return (
     <div className={className} ref={actions.rootRef}>
@@ -7448,7 +7448,11 @@ function ContentItemActions({
             label: contentText.openOriginal,
             shortLabel: contentText.openOriginalShort,
             icon: <ArrowUpRight size={16} />,
-            onSelect: () => window.open(originalHref, "_blank", "noopener,noreferrer")
+            disabled: !originalHref,
+            onSelect: () => {
+              if (!originalHref) return;
+              window.open(originalHref, "_blank", "noopener,noreferrer");
+            }
           }
         ]}
       />
@@ -11068,6 +11072,12 @@ function AdminLinkCheckPanel({
                     Boolean(relatedToolUrl) &&
                     normalizeUrlForImport(relatedToolUrl) !==
                       normalizeUrlForImport(result.url);
+                  const relatedToolHref = toSafeExternalHref(
+                    proxifyUrl(relatedToolUrl, proxySettings)
+                  );
+                  const resultHref = toSafeExternalHref(
+                    proxifyUrl(result.url, proxySettings)
+                  );
 
                   return (
                     <tr key={`${result.id}-${result.kind}-${result.checkedAt}-${index}`}>
@@ -11111,9 +11121,9 @@ function AdminLinkCheckPanel({
                       </td>
                       <td>
                         <div className="link-check-action-buttons">
-                          {showToolUrl ? (
+                          {showToolUrl && relatedToolHref ? (
                             <a className="ghost-button link-check-open-link"
-                              href={proxifyUrl(relatedToolUrl, proxySettings)}
+                              href={relatedToolHref}
                               aria-label={secondaryTargetLabel}
                               rel="noreferrer"
                               target="_blank"
@@ -11122,9 +11132,9 @@ function AdminLinkCheckPanel({
                               <span>{secondaryTargetLabel}</span>
                             </a>
                           ) : null}
-                          {result.url ? (
+                          {result.url && resultHref ? (
                             <a className="ghost-button link-check-open-link"
-                              href={proxifyUrl(result.url, proxySettings)}
+                              href={resultHref}
                               aria-label={targetLabel}
                               rel="noreferrer"
                               target="_blank"

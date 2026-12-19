@@ -4,7 +4,7 @@ import { compileTypescriptModule } from "../helpers/compile-typescript.mjs";
 
 const state = { loaderCalls: [], cacheOptions: [] };
 const fakeShared = `data:text/javascript;base64,${Buffer.from(`
-export const PUBLIC_API_CACHE_KEYS = { toolReleases: "tool-releases-v1" };
+export const PUBLIC_API_CACHE_KEYS = { toolReleases: "tool-releases-v2" };
 export const getDatabase = async env => env.DB;
 export const json = (body, init = {}) => Response.json(body, init);
 export const cachedPublicJson = async (_request, load, options) => {
@@ -78,7 +78,8 @@ test("release route validates the current tool and caches by repository", async 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { repository: "example/project", releases: [] });
   assert.deepEqual(state.loaderCalls, [{ repository: "example/project", token: "secret" }]);
-  assert.equal(state.cacheOptions[0].cacheKey, "tool-releases-v1:example/project");
+  assert.equal(state.cacheOptions[0].cacheKey, "tool-releases-v2:example/project");
+  assert.equal(state.cacheOptions[0].cacheVersion, "2");
   assert.equal(state.cacheOptions[0].ttlSeconds, 86400);
 });
 
@@ -102,15 +103,23 @@ test("release route rejects queries and non-GitHub tools", async () => {
   assert.deepEqual(state.loaderCalls, []);
 });
 
-test("release route maps upstream rate limiting without caching an error", async () => {
-  state.loaderError = "rate_limited";
-  const response = await route.onRequestGet({
-    request: request(),
-    env: { DB: databaseFor("https://github.com/example/project") },
-    params: { id: "example" },
-    waitUntil() {}
-  });
-  assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: "rate_limited", code: "rate_limited" });
+test("release route maps upstream errors without caching an error", async () => {
+  const cases = [
+    ["not_found", 404, "not_found"],
+    ["rate_limited", 503, "rate_limited"],
+    ["timed_out", 504, "timed_out"],
+    ["failed", 502, "failed"]
+  ];
+  for (const [code, status, bodyCode] of cases) {
+    state.loaderError = code;
+    const response = await route.onRequestGet({
+      request: request(),
+      env: { DB: databaseFor("https://github.com/example/project") },
+      params: { id: "example" },
+      waitUntil() {}
+    });
+    assert.equal(response.status, status, code);
+    assert.deepEqual(await response.json(), { error: bodyCode, code: bodyCode });
+  }
   state.loaderError = "";
 });

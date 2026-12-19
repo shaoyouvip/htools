@@ -25,7 +25,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params, w
       () => loadPublicGitHubReleases(repository.path, { token: env.GITHUB_TOKEN }),
       {
         cacheKey: `${PUBLIC_API_CACHE_KEYS.toolReleases}:${repository.path.toLowerCase()}`,
-        cacheVersion: "1",
+        cacheVersion: "2",
         ttlSeconds: 60 * 60 * 24,
         waitUntil
       }

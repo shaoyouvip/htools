@@ -1,4 +1,5 @@
 import {
+  CONTENT_SOURCE_SYNC_EPOCH_KEY,
   getDatabase,
   invalidatePublicApiCache,
   json,
@@ -6,6 +7,7 @@ import {
   requireAdmin,
   type Env
 } from "../../_shared";
+import { CATEGORY_ICONS_KEY } from "../../_category-icons";
 
 const SOURCE_PUBLIC_KEY = "source_public_enabled";
 const ADMIN_CATEGORY_SETTINGS_KEY = "admin_category_settings";
@@ -46,9 +48,15 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       db.prepare("DELETE FROM content_sources"),
       db.prepare("DELETE FROM articles"),
       db.prepare("DELETE FROM tools"),
-      db.prepare("DELETE FROM app_settings WHERE key = ?").bind(
-        ADMIN_CATEGORY_SETTINGS_KEY
+      db.prepare("DELETE FROM app_settings WHERE key IN (?, ?)").bind(
+        ADMIN_CATEGORY_SETTINGS_KEY,
+        CATEGORY_ICONS_KEY
       ),
+      db.prepare(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES (?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+      ).bind(CONTENT_SOURCE_SYNC_EPOCH_KEY, crypto.randomUUID()),
       db.prepare(
         `INSERT INTO app_settings (key, value, updated_at)
          VALUES (?, ?, CURRENT_TIMESTAMP)

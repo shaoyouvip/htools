@@ -2,6 +2,7 @@ import {
   getUmamiSettings,
   invalidatePublicApiCache,
   json,
+  readJsonObject,
   requireAdmin,
   saveUmamiSettings,
   writeErrorResponse,
@@ -24,11 +25,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as {
-      enabled?: unknown;
-      scriptUrl?: unknown;
-      websiteId?: unknown;
-    };
+    const payload = await readJsonObject(request);
     const settings = await saveUmamiSettings(env, payload);
     await invalidatePublicApiCache(env);
     return json({ settings });

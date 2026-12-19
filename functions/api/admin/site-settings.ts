@@ -2,6 +2,7 @@ import {
   invalidatePublicApiCache,
   json,
   patchSiteSettings,
+  readJsonObject,
   requireAdmin,
   writeErrorResponse,
   type SiteSettingsPatch,
@@ -18,7 +19,7 @@ export const onRequestPatch: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as SiteSettingsPatch;
+    const payload = await readJsonObject(request) as SiteSettingsPatch;
     const settings = await patchSiteSettings(env, payload);
     await invalidatePublicApiCache(env);
     return json({ settings }, { headers: SITE_SETTINGS_HEADERS });

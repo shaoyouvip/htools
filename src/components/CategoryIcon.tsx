@@ -301,6 +301,11 @@ function CategoryImage({
         height={size}
         onError={() => setStatus("error")}
         onLoad={() => setStatus("loaded")}
+        ref={(node) => {
+          if (status === "loading" && node && node.complete && node.naturalWidth > 0) {
+            setStatus("loaded");
+          }
+        }}
         referrerPolicy="no-referrer"
         src={url}
         style={{ visibility: status === "loaded" ? "visible" : "hidden" }}

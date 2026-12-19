@@ -183,6 +183,31 @@ test("admin article list returns summaries and a stable keyset cursor", async ()
   ]);
 });
 
+test("admin article list defaults limit to 50 when missing or blank and clamps out-of-range values", async () => {
+  const cases = [
+    ["https://example.com/api/admin/articles", 50],
+    ["https://example.com/api/admin/articles?limit=", 50],
+    ["https://example.com/api/admin/articles?limit=%20%20", 50],
+    ["https://example.com/api/admin/articles?limit=0", 1],
+    ["https://example.com/api/admin/articles?limit=999", 100],
+    ["https://example.com/api/admin/articles?limit=abc", 50]
+  ];
+
+  for (const [url, expected] of cases) {
+    const mock = createMockDatabase({ articleRows: [] });
+    const context = await authenticatedRequest(url, mock.db);
+    const response = await articleApi.onRequestGet(context);
+    const body = await response.json();
+
+    assert.equal(response.status, 200, url);
+    assert.equal(body.limit, expected, url);
+    const pageCall = mock.calls.find(
+      (call) => call.sql.includes("AS sort_key") && call.sql.includes("FROM articles")
+    );
+    assert.equal(pageCall.binds.at(-1), expected + 1, url);
+  }
+});
+
 test("invalid admin article cursor returns 400", async () => {
   const mock = createMockDatabase();
   const context = await authenticatedRequest(

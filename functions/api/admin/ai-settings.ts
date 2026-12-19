@@ -1,6 +1,7 @@
 import {
   getAdminAiSettings,
   json,
+  readJsonObject,
   requireAdmin,
   saveAdminAiSettings,
   writeErrorResponse,
@@ -23,10 +24,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   if (unauthorized) return unauthorized;
 
   try {
-    const payload = (await request.json()) as {
-      enabled?: unknown;
-      model?: unknown;
-    };
+    const payload = await readJsonObject(request);
     return json({ settings: await saveAdminAiSettings(env, payload) });
   } catch (error) {
     return writeErrorResponse(error, "Unable to save Workers AI settings.");

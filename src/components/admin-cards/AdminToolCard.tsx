@@ -2,7 +2,7 @@ import { SquarePen, Star, Trash2 } from "lucide-react";
 import { Github } from "../BrandIcons";
 import { formatAdminDate } from "../../admin-helpers";
 import type { Messages } from "../../i18n";
-import { proxifyUrl } from "../../proxy";
+import { proxifyUrl, toSafeExternalHref } from "../../proxy";
 import { CompactTagRow } from "../../shared-ui";
 import type { getTelegramText } from "../../telegram";
 import { isGitHubUrl } from "../../admin-display";
@@ -38,7 +38,7 @@ export function AdminToolCard({
   const displayDate = formatAdminDate(tool.created_at ?? tool.updated_at);
   const actions = useAdminCardActionMenu(`tool:${tool.id}`);
   const isGitHubTool = isGitHubUrl(tool.url);
-  const toolHref = proxifyUrl(tool.url, proxySettings);
+  const toolHref = toSafeExternalHref(proxifyUrl(tool.url, proxySettings));
 
   return (
     <article className="admin-tool-card">
@@ -123,15 +123,19 @@ export function AdminToolCard({
 
       <div className="admin-tool-links">
         <div className="admin-tool-link-row" title={tool.url}>
-          <a
-            className="admin-tool-link-text"
-            href={toolHref}
-            rel="noreferrer"
-            target="_blank"
-            aria-label={`${t.actions.visit}: ${tool.name}`}
-          >
-            {tool.url}
-          </a>
+          {toolHref ? (
+            <a
+              className="admin-tool-link-text"
+              href={toolHref}
+              rel="noreferrer"
+              target="_blank"
+              aria-label={`${t.actions.visit}: ${tool.name}`}
+            >
+              {tool.url}
+            </a>
+          ) : (
+            <span className="admin-tool-link-text">{tool.url}</span>
+          )}
         </div>
       </div>
 

@@ -1,9 +1,19 @@
 import type { Tool } from "../src/types";
 
 export const toolPath = (id: string) => `/tools/${encodeURIComponent(id)}`;
+export const TOOL_LIST_SECTION_ID = "tools-list";
 export function toolCategoryPath(category: string) {
   const value = category.trim();
-  return value ? "/tools?" + new URLSearchParams({ category: value }) : "/tools";
+  const normalized = value.toLowerCase();
+  if (!value || normalized === "all" || value === "全部") return "/tools";
+  if (value === "__admin_featured__" || normalized === "featured" || value === "精选") {
+    return "/tools/category/featured";
+  }
+  return `/tools/category/${encodeURIComponent(value)}`;
+}
+
+export function toolCategoryListPath(category: string) {
+  return `${toolCategoryPath(category)}#${TOOL_LIST_SECTION_ID}`;
 }
 
 export type ToolClick = "official_click" | "github_click" | "demo_click";

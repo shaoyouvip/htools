@@ -11,7 +11,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified, type PluggableList } from "unified";
 import { getArticleDisplaySummary } from "../article-helpers";
-import { DEFAULT_PROXY_MODE, DEFAULT_PROXY_SCOPE, proxifyUrl } from "../proxy";
+import { DEFAULT_PROXY_MODE, DEFAULT_PROXY_SCOPE, proxifyUrl, toSafeHref } from "../proxy";
 import { readmeResourceUrl, type ReadmeSource } from "../github-readme";
 import { copyTextToClipboard } from "../clipboard";
 import { useToast } from "../toast-context";
@@ -204,11 +204,15 @@ export function ArticleSummary({ content, summary }: { content: string; summary:
     ...linkSections.flatMap((section) => [section.title, ...section.links.map((link) => link.label)]),
     ...(originalLink ? [originalLink.title, originalLink.label] : [])
   ].join("\n");
+  const rehypePlugins = useMemo<PluggableList>(
+    () => [...markdownRehypePlugins, [rehypeArticleSummary, { summary, trailingText }]],
+    [summary, trailingText]
+  );
 
   return (
     <ReactMarkdown
       remarkPlugins={markdownRemarkPlugins}
-      rehypePlugins={[...markdownRehypePlugins, [rehypeArticleSummary, { summary, trailingText }]]}
+      rehypePlugins={rehypePlugins}
     >
       {body}
     </ReactMarkdown>
@@ -324,6 +328,20 @@ export default function MarkdownContent({
       );
     }
   }), [locale, proxySettings, readmeSource]);
+  const originalHref = originalLink
+    ? toSafeHref(proxifyUrl(originalLink.href, proxySettings))
+    : "";
+  const resolvedLinkSections = linkSections
+    .map((section) => ({
+      title: section.title,
+      links: section.links
+        .map((link) => ({
+          ...link,
+          href: toSafeHref(proxifyUrl(link.href, proxySettings))
+        }))
+        .filter((link) => Boolean(link.href))
+    }))
+    .filter((section) => section.links.length > 0);
 
   return (
     <div className="markdown-content">
@@ -338,14 +356,14 @@ export default function MarkdownContent({
         </ReactMarkdown>
       ) : null}
 
-      {linkSections.map((section) => (
+      {resolvedLinkSections.map((section) => (
         <section className="about-section product-links-section" key={section.title}>
           <h2>{section.title}</h2>
           <div className="product-links-grid">
             {section.links.map((link) => (
               <a
                 className="product-link-card"
-                href={proxifyUrl(link.href, proxySettings)}
+                href={link.href}
                 key={`${section.title}-${link.label}-${link.href}`}
                 rel="noreferrer"
                 target="_blank"
@@ -358,12 +376,12 @@ export default function MarkdownContent({
         </section>
       ))}
 
-      {originalLink ? (
+      {originalLink && originalHref ? (
         <section className="about-section product-links-section markdown-original-link-section">
           <h2>{originalLink.title}</h2>
           <a
             className="product-link-card markdown-original-link-card"
-            href={proxifyUrl(originalLink.href, proxySettings)}
+            href={originalHref}
             rel="noreferrer"
             target="_blank"
           >

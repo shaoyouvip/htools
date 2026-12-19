@@ -139,6 +139,22 @@ export async function loadPublicSiteIdentity(
   }
 }
 
+export function stripMarkdown(value: string, maxLength = 500) {
+  return value
+    .replace(/`{3,}[\s\S]*?`{3,}/g, " ")
+    .replace(/!\[([^\]]*)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\((?:[^)(]|\([^)]*\))*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+(?:#[\p{L}\p{N}_-]+\s*){2,}(?:频道\s*[|｜]\s*聊天)?\s*$/u, "")
+    .replace(/[*_~|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
 function getFirstPublicDate(...values: Array<string | null | undefined>) {
   for (const value of values) {
     const date = parsePublicDate(value);

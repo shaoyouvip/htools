@@ -5,6 +5,7 @@ import {
   json,
   jsonDeleted,
   jsonError,
+  readJsonObject,
   requireAdmin,
   resolveContentSourceFetchUrl,
   validateContentSourcePayload,
@@ -35,7 +36,7 @@ export const onRequestPut: PagesFunction<Env> = async ({
     }
 
     const payload = validateContentSourcePayload(
-      (await request.json()) as object
+      await readJsonObject(request)
     );
     const urlChanged = payload.url !== existing.url;
     const preview = urlChanged
@@ -97,17 +98,21 @@ export const onRequestDelete: PagesFunction<Env> = async ({
     return unauthorized;
   }
 
-  const id = String(params.id ?? "");
-  const db = await getDatabase(env);
-  const existing = await db.prepare("SELECT id FROM content_sources WHERE id = ?")
-    .bind(id)
-    .first<{ id: string }>();
-  if (!existing) {
-    return jsonError("Content source not found.", "NOT_FOUND", { status: 404 });
+  try {
+    const id = String(params.id ?? "");
+    const db = await getDatabase(env);
+    const existing = await db.prepare("SELECT id FROM content_sources WHERE id = ?")
+      .bind(id)
+      .first<{ id: string }>();
+    if (!existing) {
+      return jsonError("Content source not found.", "NOT_FOUND", { status: 404 });
+    }
+    await db.batch([
+      db.prepare("DELETE FROM content_items WHERE source_id = ?").bind(id),
+      db.prepare("DELETE FROM content_sources WHERE id = ?").bind(id)
+    ]);
+    return jsonDeleted("contentSource", id);
+  } catch (error) {
+    return writeErrorResponse(error, "Unable to delete content source.");
   }
-  await db.batch([
-    db.prepare("DELETE FROM content_items WHERE source_id = ?").bind(id),
-    db.prepare("DELETE FROM content_sources WHERE id = ?").bind(id)
-  ]);
-  return jsonDeleted("contentSource", id);
 };

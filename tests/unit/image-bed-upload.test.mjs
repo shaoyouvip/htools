@@ -8,7 +8,11 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const compiledValidation = await compileTypescriptModule(
   new URL("../../shared/image-upload.ts", import.meta.url)
 );
-const sharedStub = `data:text/javascript,${encodeURIComponent(`
+const compiledShared = await compileTypescriptModule(
+  new URL("../../functions/_shared.ts", import.meta.url)
+);
+const sharedStub = `data:text/javascript;base64,${Buffer.from(`
+  export { normalizeSafeFetchUrl } from ${JSON.stringify(compiledShared.url.href)};
   export class InvalidRequestError extends Error {}
   export async function getDatabase(env) { return env.DB; }
   export function jsonError(error, code, init) {
@@ -20,7 +24,7 @@ const sharedStub = `data:text/javascript,${encodeURIComponent(`
   export function writeErrorResponse(error, fallback) {
     return jsonError(error instanceof Error ? error.message : fallback, "SERVER_ERROR", { status: 500 });
   }
-`)}`;
+`).toString("base64")}`;
 const compiledService = await compileTypescriptModule(
   new URL("../../functions/_image-bed.ts", import.meta.url),
   {
@@ -62,7 +66,7 @@ const adminApi = await import(compiledAdminApi.url.href);
 
 test.after(async () => {
   await Promise.all([
-    compiledValidation.cleanup(), compiledService.cleanup(),
+    compiledValidation.cleanup(), compiledShared.cleanup(), compiledService.cleanup(),
     compiledApiClient.cleanup(), compiledProxy.cleanup(), compiledAdminApi.cleanup()
   ]);
 });
@@ -338,6 +342,41 @@ test("invalid image bed URLs fail explicitly even while the service is disabled"
   );
 });
 
+test("image bed rejects private, loopback, and reserved base URLs", async () => {
+  const env = { DB: createSettingsDatabase(), IMGBED_TOKEN: "token" };
+  const blocked = [
+    "http://127.0.0.1:8080/",
+    "http://localhost:3000/",
+    "http://[::1]/",
+    "http://10.0.0.5/",
+    "http://172.16.0.5/root",
+    "http://192.168.1.10/",
+    "http://169.254.169.254/latest",
+    "http://router.local/",
+    "http://router.home.arpa/"
+  ];
+
+  for (const baseUrl of blocked) {
+    await assert.rejects(
+      () => service.saveImageBedSettings(env, { ...settingsInput, baseUrl }),
+      (error) => error?.code === "IMAGE_BED_URL_INVALID" && error?.status === 400,
+      baseUrl
+    );
+  }
+
+  const stored = createSettingsDatabase(JSON.stringify({
+    enabled: true,
+    baseUrl: "http://127.0.0.1:8080/",
+    uploadChannel: "telegram",
+    channelName: "",
+    uploadNameType: "default",
+    uploadFolder: ""
+  }));
+  const settings = await service.getImageBedSettings({ DB: stored, IMGBED_TOKEN: "token" });
+  assert.equal(settings.baseUrl, "");
+  assert.equal(settings.enabled, false);
+});
+
 test("image upload enforces configuration, file type, size, and ImgBed request contract", async () => {
   const enabledSettings = JSON.stringify({
     enabled: true,
@@ -405,10 +444,49 @@ test("image upload enforces configuration, file type, size, and ImgBed request c
     assert.equal(capturedUrl.searchParams.get("uploadNameType"), "index");
     assert.equal(capturedUrl.searchParams.get("uploadFolder"), "htools/images");
     assert.equal(new Headers(capturedInit.headers).get("Authorization"), "Bearer secret-token");
+    assert.equal(capturedInit.redirect, "manual");
     assert.ok(capturedInit.body instanceof FormData);
     assert.ok(capturedInit.body.get("file") instanceof File);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("image upload rejects upstream redirects without following them", async () => {
+  const enabledSettings = JSON.stringify({
+    enabled: true,
+    baseUrl: "https://img.example.com/root/",
+    uploadChannel: "telegram",
+    channelName: "",
+    uploadNameType: "default",
+    uploadFolder: ""
+  });
+  const originalFetch = globalThis.fetch;
+
+  for (const status of [301, 302, 303, 307, 308]) {
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url: new URL(url).toString(), redirect: init.redirect });
+      return new Response(null, {
+        status,
+        headers: { location: "https://evil.example/upload" }
+      });
+    };
+    try {
+      await assert.rejects(
+        () => service.uploadImageToImageBed(
+          { DB: createSettingsDatabase(enabledSettings), IMGBED_TOKEN: "secret-token" },
+          createFile(16)
+        ),
+        (error) => error?.code === "IMAGE_UPLOAD_FAILED" && error?.status === 502,
+        String(status)
+      );
+      assert.equal(calls.length, 1, String(status));
+      assert.equal(calls[0].redirect, "manual", String(status));
+      assert.equal(calls[0].url, "https://img.example.com/root/upload?returnFormat=full&uploadChannel=telegram&uploadNameType=default&serverCompress=true&autoRetry=true");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   }
 });
 

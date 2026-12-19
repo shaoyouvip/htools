@@ -14,6 +14,7 @@ wrangler.toml
 .logs/
 *.log
 .claude/settings.local.json
+.workbuddy-ai/
 tmp/
 
 # Local private docs

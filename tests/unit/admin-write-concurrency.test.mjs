@@ -33,6 +33,7 @@ const categories = await route("../../functions/api/admin/categories.ts", 2);
 const factoryReset = await route("../../functions/api/admin/factory-reset.ts", 2);
 const backup = await route("../../functions/api/admin/backup.ts", 2,
   (source) => `${source}\nexport { restoreBackupData, validateBackupIntegrity };`);
+const importTools = await route("../../functions/api/admin/import-tools.ts", 2);
 after(async () => {
   for (const result of compiled.reverse()) await result.cleanup();
 });
@@ -230,6 +231,45 @@ for (const body of ["null", "[]", '"invalid"', "42", "true", "false"]) {
   });
 }
 
+test("登录尝试表清理过期记录，且不信任可伪造的 X-Forwarded-For", async (t) => {
+  const { env, sqlite } = fixture(t);
+  sqlite.prepare(
+    `INSERT INTO admin_login_attempts
+       (client_key, failed_count, window_started_at, blocked_until, updated_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run("stale-row", 5, "2000-01-01T00:00:00.000Z", null, "2000-01-01 00:00:00");
+  sqlite.prepare(
+    `INSERT INTO admin_login_attempts
+       (client_key, failed_count, window_started_at, blocked_until, updated_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run("still-blocked", 5, "2000-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z", "2000-01-01 00:00:00");
+
+  const attempt = (forwardedFor) => login.onRequestPost({
+    env,
+    request: new Request("https://example.com/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": forwardedFor },
+      body: JSON.stringify({ password: "incorrect-password" })
+    })
+  });
+  assert.equal((await attempt("198.51.100.1")).status, 401);
+  assert.equal((await attempt("198.51.100.2")).status, 401);
+
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM admin_login_attempts WHERE client_key = ?").get("stale-row").total,
+    0
+  );
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM admin_login_attempts WHERE client_key = ?").get("still-blocked").total,
+    1
+  );
+  const unknownRows = sqlite.prepare(
+    "SELECT client_key, failed_count FROM admin_login_attempts WHERE client_key NOT IN ('stale-row', 'still-blocked')"
+  ).all();
+  assert.equal(unknownRows.length, 1);
+  assert.equal(unknownRows[0].failed_count, 2);
+});
+
 test("登录遇到数据库故障仍返回服务端错误", async (t) => {
   const { db, env } = fixture(t);
   t.mock.method(db, "prepare", () => { throw new Error("模拟数据库不可用"); });
@@ -296,6 +336,31 @@ for (const operation of ["source", "category", "all", "factory"]) {
   });
 }
 
+test("恢复默认设置同时清空自定义分类图标并轮换订阅同步纪元", async (t) => {
+  const { env, sqlite } = fixture(t);
+  const setSetting = (key, value) => sqlite.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+  ).run(key, value);
+  setSetting("admin_category_settings", JSON.stringify({ tools: ["Custom"], articles: [] }));
+  setSetting("category_icons", JSON.stringify({ tools: { Custom: { type: "lucide", value: "star" } } }));
+  setSetting(shared.CONTENT_SOURCE_SYNC_EPOCH_KEY, "old-epoch");
+
+  const response = await factoryReset.onRequestPost(await adminContext(env));
+  assert.equal(response.status, 200);
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM app_settings WHERE key IN ('admin_category_settings', 'category_icons')").get().total,
+    0
+  );
+  const epoch = sqlite.prepare("SELECT value FROM app_settings WHERE key = ?").get(shared.CONTENT_SOURCE_SYNC_EPOCH_KEY);
+  assert.ok(epoch?.value);
+  assert.notEqual(epoch.value, "old-epoch");
+  assert.equal(
+    JSON.parse(sqlite.prepare("SELECT value FROM app_settings WHERE key = 'source_public_enabled'").get().value).enabled,
+    false
+  );
+});
+
 test("源配置变更后旧同步不覆盖分类、标签和启用状态", async (t) => {
   const { db, env, sqlite } = fixture(t);
   seedSource(sqlite, true);
@@ -343,6 +408,71 @@ test("恢复相同源 ID 和时间的备份也会使恢复前的同步失效", a
   assert.doesNotThrow(() => backup.validateBackupIntegrity(data));
 });
 
+test("批量备份恢复按 D1 参数上限合并 INSERT，不再每条记录一条语句", async (t) => {
+  const { db, sqlite, state } = fixture(t);
+  const stamp = "2026-01-01T00:00:00.000Z";
+  const data = {
+    tools: Array.from({ length: 150 }, (_, index) => ({
+      id: `bulk-tool-${index}`,
+      name: `Bulk Tool ${index}`,
+      description: "Bulk restore",
+      url: `https://example.com/bulk-tool-${index}`,
+      demo_url: "",
+      image: "",
+      category: "Bulk",
+      tags: "[]",
+      github_language: "",
+      github_license: "",
+      featured: 0,
+      created_at: stamp,
+      updated_at: stamp
+    })),
+    articles: [],
+    contentSources: [],
+    contentItems: [],
+    telegramMessages: [],
+    settings: [],
+    toolAnalytics: [],
+    toolAudience: []
+  };
+
+  await backup.restoreBackupData(db, data);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM tools").get().total, 150);
+  assert.equal(sqlite.prepare("SELECT name FROM tools WHERE id = ?").get("bulk-tool-149").name, "Bulk Tool 149");
+  const statementCount = state.batchSizes.at(-1);
+  assert.ok(statementCount < 80, `恢复 150 条工具应合并为少量语句，实际 ${statementCount} 条`);
+});
+
+test("工具批量导入合并写入与更新语句，数据与计数保持正确", async (t) => {
+  const { env, sqlite, state } = fixture(t);
+  const makeTools = (prefix) => Array.from({ length: 200 }, (_, index) => ({
+    name: `${prefix} Tool ${index}`,
+    description: "Import batch",
+    url: `https://example.com/import-tool-${index}`,
+    category: "Import",
+    tags: [],
+    featured: false
+  }));
+
+  const imported = await importTools.onRequestPost(
+    await adminContext(env, { mode: "skip", tools: makeTools("First") })
+  );
+  assert.equal(imported.status, 200);
+  assert.equal((await imported.json()).imported, 200);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM tools").get().total, 200);
+  const insertStatements = state.batchSizes.at(-1);
+  assert.ok(insertStatements < 50, `导入 200 条工具应合并为少量语句，实际 ${insertStatements} 条`);
+
+  const updated = await importTools.onRequestPost(
+    await adminContext(env, { mode: "upsert", tools: makeTools("Renamed") })
+  );
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).updated, 200);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM tools WHERE name LIKE 'Renamed Tool %'").get().total, 200);
+  const updateStatements = state.batchSizes.at(-1);
+  assert.ok(updateStatements <= 4, `更新 200 条工具应按 100 条合并，实际 ${updateStatements} 条`);
+});
+
 test("删除后返回空 feed 也不会写回源状态或内容", async (t) => {
   const { db, env, sqlite } = fixture(t);
   seedSource(sqlite);
@@ -362,7 +492,9 @@ test("删除与配置迁移的关联 SQL 失败时整批回滚", async (t) => {
     t.mock.method(globalThis, "fetch", async () => feedResponse());
     if (operation === "delete") {
       state.failSql = /DELETE FROM content_sources/;
-      await assert.rejects(sourceRoute.onRequestDelete(await adminContext(env, undefined, "DELETE")), /模拟关联写入失败/);
+      const response = await sourceRoute.onRequestDelete(await adminContext(env, undefined, "DELETE"));
+      assert.equal(response.status, 500);
+      assert.equal((await response.json()).code, "SERVER_ERROR");
     } else if (operation === "url") {
       state.failSql = /DELETE FROM content_items/;
       const response = await sourceRoute.onRequestPut(await adminContext(env, {

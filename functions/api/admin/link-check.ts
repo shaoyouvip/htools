@@ -6,6 +6,7 @@ import {
   json,
   normalizeSafeFetchUrl,
   proxifyUrl,
+  readJsonObject,
   requireAdmin,
   writeErrorResponse,
   type Env,
@@ -43,13 +44,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const payload = (await request.json()) as {
-      links?: unknown;
-      timeout?: unknown;
-    };
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new InvalidRequestError("Request body must be an object.");
-    }
+    const payload = await readJsonObject(request);
     const targets = readTargets(payload.links);
     const timeoutSeconds = readTimeout(payload.timeout);
     const headers = getSafeForwardedHeaders(request);

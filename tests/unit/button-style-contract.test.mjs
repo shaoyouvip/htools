@@ -248,29 +248,6 @@ test("active navigation underline is inset to the label content width", () => {
   assert.doesNotMatch(underline, /width:\s*58%;/);
 });
 
-test("tool card media fills its fixed 2:1 frame except for GitHub preview cards", () => {
-  // 外框是硬 aspect-ratio: 2 / 1 且 overflow: hidden。底规则必须 cover，否则任意
-  // 站点截图（16:9 / 4:3 / 竖图）会在左右留出 var(--surface) 的灰边。
-  // v1.0.25 把这行误改成 contain 造成过一次线上留白，而当时整个 tests/ 和
-  // browser-regression 都不断言 object-fit，所以静默溜过去了。这条就是那道缺失的闸门。
-  assert.match(ruleFor("\n.tool-image-link {"), /aspect-ratio: 2 \/ 1;/);
-  assert.match(ruleFor("\n.tool-image {"), /object-fit: cover;/);
-
-  // GitHub 的 OpenGraph 卡是唯一例外：1200×630 且图面上有文字，cover 会把字裁掉，
-  // 所以它单独用 contain + 白底。靠类名叠加拿到更高特异性 (0,2,0)，不依赖源码顺序。
-  assert.match(
-    ruleFor(".tool-image.is-github-preview {"),
-    /object-fit: contain;/
-  );
-
-  // 这一对是配套的：普通截图 cover + 悬停微放大，GitHub 卡 contain + 不放大。
-  // 底规则一旦被改成 contain，留白的图还会继续被放大，两者就散了。
-  assert.match(
-    styles,
-    /\.tool-card:focus-within \.tool-image\.is-github-preview\.is-loaded \{[^}]*transform: none;/
-  );
-});
-
 test("controls that zero their outline still give keyboard focus a visible ring", () => {
   // 分类下拉触发器的基础规则里写了 outline: 0，而它的悬停反馈来自容器
   // .admin-category-filter:hover。容器的 :focus-within 和 :hover 声明完全相同，
@@ -451,12 +428,16 @@ test("field assistant buttons share the bordered gray hover contract", () => {
     ".admin-datetime-popover.is-compact .admin-datetime-grid {"
   );
   const compactMinuteListRule = ruleFor(
-    ".admin-datetime-popover.is-compact .admin-datetime-time-row .admin-select-popover {"
+    ".admin-select-popover.is-datetime-time .admin-select-option {"
   );
   assert.match(compactPanelRule, /gap:\s*6px/);
   assert.match(compactPanelRule, /padding:\s*10px/);
   assert.match(compactGridRule, /repeat\(6,\s*28px\)/);
-  assert.match(compactMinuteListRule, /max-height:\s*min\(188px,\s*42svh\)/);
+  assert.match(compactMinuteListRule, /gap:\s*4px/);
+  assert.match(compactMinuteListRule, /padding:\s*0 6px/);
+  assert.match(adminSelectSource, /createPortal\(/);
+  assert.match(adminSelectSource, /window\.innerHeight \* 0\.42/);
+  assert.doesNotMatch(styles, /\.admin-datetime-time-row \.admin-select-popover \{/);
   assert.match(
     adminSource,
     /<AdminAiDocumentImport[\s\S]*?mobileLabel=\{locale === "zh" \? "导入" : "Import"\}/
@@ -530,17 +511,21 @@ test("primary controls retain their solid button surface", () => {
   assert.doesNotMatch(rule, /button-hover-overlay/);
 });
 
-test("homepage hero actions keep the original primary and secondary visual hierarchy", () => {
-  const primaryRule = ruleFor(".primary-button.public-glow-action {");
-  const secondaryRule = ruleFor(".hero-ghost {");
-  assert.match(primaryRule, /min-height:\s*42px/);
-  assert.match(primaryRule, /min-width:\s*214px/);
-  assert.match(primaryRule, /border-radius:\s*8px/);
-  assert.match(secondaryRule, /min-height:\s*42px/);
-  assert.match(secondaryRule, /min-width:\s*160px/);
-  assert.match(secondaryRule, /border-radius:\s*8px/);
-  assert.match(secondaryRule, /background:\s*var\(--surface\)/);
-  assert.doesNotMatch(secondaryRule, /font-weight/);
+test("homepage hero actions keep one primary and secondary capsule hierarchy", () => {
+  const sharedPrimaryRule = ruleFor(".primary-button.public-glow-action {");
+  const heroPrimaryRule = ruleFor(".home-page-shell .hero-actions .primary-button.public-glow-action,");
+  const secondaryRule = ruleFor(".home-page-shell .hero-ghost {");
+  assert.match(sharedPrimaryRule, /min-height:\s*42px/);
+  assert.match(sharedPrimaryRule, /min-width:\s*214px/);
+  assert.match(sharedPrimaryRule, /border-radius:\s*8px/);
+  assert.match(heroPrimaryRule, /min-height:\s*50px/);
+  assert.match(heroPrimaryRule, /min-width:\s*168px/);
+  assert.match(heroPrimaryRule, /border-radius:\s*999px/);
+  assert.match(heroPrimaryRule, /background:\s*var\(--home-btn-bg\)/);
+  assert.match(secondaryRule, /min-height:\s*50px/);
+  assert.match(secondaryRule, /min-width:\s*150px/);
+  assert.match(secondaryRule, /border-radius:\s*999px/);
+  assert.match(secondaryRule, /background:\s*var\(--home-ghost-bg\)/);
   assert.doesNotMatch(secondaryRule, /glow|linear-gradient/);
 });
 
@@ -1008,14 +993,54 @@ test("shared scrollbars match the published width without arrow buttons", () => 
   assert.doesNotMatch(styles, /scrollbar-width:\s*thin/);
 });
 
+test("public article list keeps the original single-column list while the home wall distributes cards into balanced flex columns", () => {
+  const pageRule = ruleFor(".article-page-list {");
+  assert.match(pageRule, /display:\s*grid/);
+  assert.match(pageRule, /gap:\s*20px/);
+  const publicItemRule = ruleFor("\n.article-item {");
+  assert.match(publicItemRule, /display:\s*flex/);
+  assert.match(publicItemRule, /border-radius:\s*8px/);
+  const wallRule = ruleFor(".home-article-wall {");
+  assert.match(wallRule, /display:\s*grid/);
+  assert.match(wallRule, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(wallRule, /gap:\s*12px/);
+  assert.match(wallRule, /align-items:\s*start/);
+  assert.match(ruleFor(".home-article-column {"), /flex-direction:\s*column/);
+  assert.match(
+    styles,
+    /@media \(max-width: 920px\) \{\s*\.home-article-wall \{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/
+  );
+  assert.match(
+    styles,
+    /@media \(max-width: 640px\) \{\s*\.home-article-wall \{\s*grid-template-columns:\s*minmax\(0, 1fr\)/
+  );
+  assert.match(ruleFor("\n.article-card-foot {"), /border-top:\s*1px solid/);
+  const wallCardRule = ruleFor(".home-article-wall .article-item {");
+  assert.match(wallCardRule, /display:\s*block/);
+  assert.match(wallCardRule, /border-radius:\s*20px/);
+  assert.match(wallCardRule, /padding:\s*29px/);
+  assert.match(
+    styles,
+    /html\[data-theme="dark"\] \.home-article-wall \.article-item \{\s*background:\s*rgb\(26 25 25 \/ 60%\);/
+  );
+  const wallIconRule = ruleFor(".home-article-wall .article-card-icon {");
+  assert.match(wallIconRule, /width:\s*40px/);
+  assert.match(wallIconRule, /height:\s*40px/);
+  assert.match(wallIconRule, /border-radius:\s*999px/);
+  const wallNameRule = ruleFor(".home-article-wall .article-card-source-copy strong {");
+  assert.match(wallNameRule, /font-size:\s*18px/);
+  assert.match(wallNameRule, /font-weight:\s*700/);
+  assert.match(ruleFor(".home-article-wall .article-card-arrow {"), /width:\s*24px/);
+  assert.doesNotMatch(styles, /#latest-articles \.article-item p/);
+  assert.doesNotMatch(styles, /\.article-page-list \.article-item p/);
+});
+
 test("public article cards align desktop summaries without adding mobile whitespace", () => {
-  const publicSummaryRule = ruleFor(".article-item p {");
+  const publicSummaryRule = ruleFor("\n.article-item p {");
   assert.match(publicSummaryRule, /min-height:\s*calc\(1\.45em \* 2\)/);
   assert.match(publicSummaryRule, /-webkit-line-clamp:\s*2/);
   assert.match(
     styles,
     /@media \(max-width: 640px\) \{[\s\S]*?\.article-item p \{[\s\S]*?min-height:\s*0;/
   );
-  assert.doesNotMatch(styles, /#latest-articles \.article-item p/);
-  assert.doesNotMatch(styles, /\.article-page-list \.article-item p/);
 });

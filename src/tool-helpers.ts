@@ -1,6 +1,7 @@
 import type { Messages } from "./i18n";
 import type { Tool } from "./types";
 import { ADMIN_FEATURED_CATEGORY } from "./admin-helpers";
+import { parseGitHubRepoPath } from "../shared/github-repo";
 
 function cleanArticleTag(value: string) {
   return value
@@ -111,27 +112,7 @@ function createGitHubOpenGraphImageUrl(url: string) {
 }
 
 export function getGitHubRepoPath(url: string) {
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-
-    if (host !== "github.com" && host !== "www.github.com") {
-      return "";
-    }
-
-    const [owner, repo] = parsed.pathname
-      .split("/")
-      .filter(Boolean)
-      .slice(0, 2);
-
-    if (!owner || !repo) {
-      return "";
-    }
-
-    return `${owner}/${repo.replace(/\.git$/i, "")}`;
-  } catch {
-    return "";
-  }
+  return parseGitHubRepoPath(url);
 }
 
 export function getPublicToolRepo(href?: string) {
@@ -144,6 +125,15 @@ export function getPublicToolRepo(href?: string) {
 
 export function githubOwnerAvatar(owner: string) {
   return /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(owner) ? "https://avatars.githubusercontent.com/" + encodeURIComponent(owner) + "?s=96" : "";
+}
+
+export function createToolSiteIconPath(url: string) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host ? `/icons/${encodeURIComponent(host)}/icon.png?fallback=empty` : "";
+  } catch {
+    return "";
+  }
 }
 
 export function isGitHubRepoUrl(value: string) {
